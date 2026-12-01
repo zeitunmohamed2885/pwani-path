@@ -7,6 +7,9 @@ dist/
 **/dist/
 build/
 
+# Generated Prisma Client
+api/src/generated/
+
 # Environment variables
 .env
 .env.*
