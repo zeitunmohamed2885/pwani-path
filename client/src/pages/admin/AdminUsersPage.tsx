@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
@@ -10,27 +11,60 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const items = await adminService.getUsers();
-      setUsers(items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load users.');
-    } finally {
-      setLoading(false);
-    }
+  const fetchUsers = useCallback(() => {
+    return adminService.getUsers();
   }, []);
 
   useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+    let active = true;
+
+    fetchUsers()
+      .then((items) => {
+        if (active) {
+          setUsers(items);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load users.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchUsers]);
+
+  const handleRetry = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const items = await fetchUsers();
+      setUsers(items);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to load users.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [fetchUsers]);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Platform Users</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900">
+          Platform Users
+        </h1>
         <p className="mt-1 text-sm text-slate-600">
           Directory of Youth, Organization, Mentor, and Administrator accounts.
         </p>
@@ -39,7 +73,7 @@ export function AdminUsersPage() {
       {loading ? (
         <LoadingState message="Loading users..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadUsers} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -52,6 +86,7 @@ export function AdminUsersPage() {
                 <th className="px-4 py-3">Joined</th>
               </tr>
             </thead>
+
             <tbody className="divide-y divide-slate-100">
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50/60">
@@ -60,7 +95,7 @@ export function AdminUsersPage() {
                   </td>
                   <td className="px-4 py-3 text-slate-600">{u.email}</td>
                   <td className="px-4 py-3">
-                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800 border border-teal-200">
+                    <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800">
                       {u.role}
                     </span>
                   </td>

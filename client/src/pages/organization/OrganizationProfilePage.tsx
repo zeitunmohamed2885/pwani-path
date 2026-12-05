@@ -16,51 +16,98 @@ export function OrganizationProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  const loadOrg = useCallback(async () => {
+  const fetchOrg = useCallback(() => {
+    return organizationService.getMyOrganization();
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const data = await organizationService.getMyOrganization();
+      const data = await fetchOrg();
       setOrg(data);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to load organization profile.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load organization profile.'
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchOrg]);
 
   useEffect(() => {
-    void loadOrg();
-  }, [loadOrg]);
+    let active = true;
+
+    fetchOrg()
+      .then((data) => {
+        if (active) {
+          setOrg(data);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load organization profile.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchOrg]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!org) return;
+
     setSaving(true);
     setToast(null);
+
     try {
       const updated = await organizationService.updateMyOrganization(org);
       setOrg(updated);
-      setToast({ type: 'success', message: 'Organization profile updated.' });
+      setToast({
+        type: 'success',
+        message: 'Organization profile updated.',
+      });
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to update profile.',
+        message:
+          err instanceof Error ? err.message : 'Failed to update profile.',
       });
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <LoadingState message="Loading organization profile..." />;
+  if (loading) {
+    return <LoadingState message="Loading organization profile..." />;
+  }
+
   if (error || !org) {
-    return <ErrorState message={error || 'Profile unavailable.'} onRetry={loadOrg} />;
+    return (
+      <ErrorState
+        message={error || 'Profile unavailable.'}
+        onRetry={handleRetry}
+      />
+    );
   }
 
   return (
@@ -74,6 +121,7 @@ export function OrganizationProfilePage() {
             Keep your organization details accurate for PwaniPath verification.
           </p>
         </div>
+
         <VerificationBadge verified={org.isVerified} />
       </div>
 
@@ -96,19 +144,25 @@ export function OrganizationProfilePage() {
             value={org.name}
             onChange={(e) => setOrg({ ...org, name: e.target.value })}
           />
+
           <Input
             label="Sector"
             required
             value={org.sector}
             onChange={(e) => setOrg({ ...org, sector: e.target.value })}
           />
+
           <Select
             label="Location"
             required
             value={org.location}
             onChange={(e) => setOrg({ ...org, location: e.target.value })}
-            options={KILIFI_LOCATIONS.map((l) => ({ value: l, label: l }))}
+            options={KILIFI_LOCATIONS.map((l) => ({
+              value: l,
+              label: l,
+            }))}
           />
+
           <Input
             label="Registration Number"
             value={org.registrationNumber || ''}
@@ -116,13 +170,17 @@ export function OrganizationProfilePage() {
               setOrg({ ...org, registrationNumber: e.target.value })
             }
           />
+
           <Input
             label="Contact Email"
             type="email"
             required
             value={org.contactEmail}
-            onChange={(e) => setOrg({ ...org, contactEmail: e.target.value })}
+            onChange={(e) =>
+              setOrg({ ...org, contactEmail: e.target.value })
+            }
           />
+
           <Input
             label="Website"
             type="url"

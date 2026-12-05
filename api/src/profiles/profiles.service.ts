@@ -34,13 +34,29 @@ export class ProfilesService {
   async findMyProfile(userId: string) {
     const profile = await this.prisma.profile.findUnique({
       where: { userId },
+      include: {
+        user: {
+          select: {
+            fullName: true,
+            email: true,
+            phone: true,
+          },
+        },
+      },
     });
 
     if (!profile) {
       throw new NotFoundException('Profile not found');
     }
 
-    return profile;
+    const { user, ...profileData } = profile;
+
+    return {
+      ...profileData,
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone,
+    };
   }
 
   async update(userId: string, dto: UpdateProfileDto) {
@@ -52,16 +68,63 @@ export class ProfilesService {
       throw new NotFoundException('Profile not found');
     }
 
-    const { dateOfBirth, ...profileData } = dto;
+    const {
+      fullName,
+      phone,
+      education,
+      dateOfBirth,
+      ...profileData
+    } = dto;
 
-    return this.prisma.profile.update({
-      where: { userId },
-      data: {
-        ...profileData,
-        ...(dateOfBirth !== undefined && {
-          dateOfBirth: new Date(dateOfBirth),
-        }),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      if (fullName !== undefined || phone !== undefined) {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            ...(fullName !== undefined && { fullName }),
+            ...(phone !== undefined && { phone }),
+          },
+        });
+      }
+
+      await tx.profile.update({
+        where: { userId },
+        data: {
+          ...profileData,
+          ...(education !== undefined && {
+            education: JSON.parse(JSON.stringify(education)),
+          }),
+          ...(dateOfBirth !== undefined && {
+            dateOfBirth: new Date(dateOfBirth),
+          }),
+        },
+      });
+
+      const updated = await tx.profile.findUnique({
+        where: { userId },
+        include: {
+          user: {
+            select: {
+              fullName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
+      });
+
+      if (!updated) {
+        throw new NotFoundException('Profile not found');
+      }
+
+      const { user, ...updatedProfile } = updated;
+
+    return {
+  ...updatedProfile,
+  fullName: user.fullName,
+  email: user.email,
+  phone: user.phone,
+     };
     });
   }
 }

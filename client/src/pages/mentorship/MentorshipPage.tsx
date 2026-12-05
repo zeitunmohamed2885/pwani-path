@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HeartHandshake } from 'lucide-react';
@@ -7,7 +8,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ToastBanner } from '../../components/ToastBanner';
-import { useAuth } from '../../features/auth/AuthContext';
+import { useAuth } from '../../features/auth/useAuth';
 import { mentorshipService } from '../../services/mentorshipService';
 import type { MentorshipRequest } from '../../types';
 import { formatDate } from '../../utils/formatters';
@@ -19,28 +20,63 @@ export function MentorshipPage() {
   const [requests, setRequests] = useState<MentorshipRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const fetchRequests = useCallback(
+    () => mentorshipService.getMentorshipRequests(),
+    []
   );
 
-  const loadRequests = useCallback(async () => {
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const items = await mentorshipService.getMentorshipRequests();
+      const items = await fetchRequests();
       setRequests(items);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to load mentorship requests.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load mentorship requests.'
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchRequests]);
 
   useEffect(() => {
-    void loadRequests();
-  }, [loadRequests]);
+    let active = true;
+
+    fetchRequests()
+      .then((items) => {
+        if (active) {
+          setRequests(items);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load mentorship requests.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchRequests]);
 
   const handleRespond = async (
     requestId: string,
@@ -51,14 +87,19 @@ export function MentorshipPage() {
         status === 'ACCEPTED'
           ? 'Looking forward to working with you!'
           : status === 'COMPLETED'
-          ? 'Mentorship cycle marked complete.'
-          : 'Thank you for reaching out; my capacity is currently full.';
+            ? 'Mentorship cycle marked complete.'
+            : 'Thank you for reaching out; my capacity is currently full.';
+
       const updated = await mentorshipService.respondToRequest(
         requestId,
         status,
         defaultMsg
       );
-      setRequests((prev) => prev.map((r) => (r.id === requestId ? updated : r)));
+
+      setRequests((prev) =>
+        prev.map((request) => (request.id === requestId ? updated : request))
+      );
+
       setToast({
         type: 'success',
         message: `Mentorship request ${status.toLowerCase()}.`,
@@ -66,7 +107,10 @@ export function MentorshipPage() {
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to update request.',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unable to update request.',
       });
     }
   };
@@ -84,6 +128,7 @@ export function MentorshipPage() {
               : 'Track your mentorship requests and active mentor connections.'}
           </p>
         </div>
+
         {!isMentor && (
           <Link to="/mentors">
             <Button variant="primary" size="sm">
@@ -104,7 +149,7 @@ export function MentorshipPage() {
       {loading ? (
         <LoadingState message="Loading mentorships..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadRequests} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : requests.length === 0 ? (
         <EmptyState
           title={

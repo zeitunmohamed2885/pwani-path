@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Edit, Eye, Plus, Briefcase } from 'lucide-react';
@@ -15,24 +16,58 @@ export function OrganizationOpportunitiesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadOpportunities = useCallback(async () => {
+  const fetchOpportunities = useCallback(
+    () => organizationService.getOrganizationOpportunities(),
+    []
+  );
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const items = await organizationService.getOrganizationOpportunities();
+      const items = await fetchOpportunities();
       setOpportunities(items);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to load your opportunities.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load your opportunities.'
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchOpportunities]);
 
   useEffect(() => {
-    void loadOpportunities();
-  }, [loadOpportunities]);
+    let active = true;
+
+    fetchOpportunities()
+      .then((items) => {
+        if (active) {
+          setOpportunities(items);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load your opportunities.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchOpportunities]);
 
   return (
     <div className="space-y-6">
@@ -58,7 +93,7 @@ export function OrganizationOpportunitiesPage() {
       {loading ? (
         <LoadingState message="Loading organization opportunities..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadOpportunities} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : opportunities.length === 0 ? (
         <EmptyState
           title="No opportunities posted yet"
@@ -82,7 +117,9 @@ export function OrganizationOpportunitiesPage() {
                   <OpportunityTypeBadge type={opp.type} />
                   <StatusBadge status={opp.status} />
                 </div>
-                <h2 className="text-base font-bold text-slate-900">{opp.title}</h2>
+                <h2 className="text-base font-bold text-slate-900">
+                  {opp.title}
+                </h2>
                 <p className="text-xs text-slate-600">
                   {opp.location} &bull; Deadline: {formatDate(opp.deadline)} &bull;{' '}
                   {opp.applicantsCount} applicants

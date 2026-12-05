@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import type { UserRole } from '../../types';
 import { getRoleHomeRoute } from '../../utils/navigation';
-import { useAuth } from './AuthContext';
+import { useAuth } from './useAuth';
 
 interface ProtectedRouteProps {
   allowedRoles?: UserRole[];

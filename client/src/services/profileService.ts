@@ -4,14 +4,23 @@ import { apiClient, mockDelay, USE_MOCK_API } from './api';
 import { authService } from './authService';
 import { mockStore } from './mockStore';
 
+function withCompletion(profile: Profile): Profile {
+  return {
+    ...profile,
+    completionPercentage: calculateProfileCompletion(profile),
+  };
+}
+
 export const profileService = {
   async getMyProfile(): Promise<Profile> {
     if (!USE_MOCK_API) {
-      return apiClient.get<Profile>('/profiles/me');
+      const profile = await apiClient.get<Profile>('/profiles/me');
+      return withCompletion(profile);
     }
 
     const currentUser = authService.getCurrentUser();
     const userId = currentUser?.id || 'usr-youth-1';
+
     if (!mockStore.profiles[userId]) {
       mockStore.profiles[userId] = {
         id: `prof-${userId}`,
@@ -24,30 +33,39 @@ export const profileService = {
         interests: [],
         preferredOpportunityTypes: [],
         careerInterests: [],
-        completionPercentage: calculateProfileCompletion({
-          fullName: currentUser?.fullName,
-          location: 'Kilifi Town',
-        }),
+        completionPercentage: 0,
         updatedAt: new Date().toISOString(),
       };
+
+      mockStore.profiles[userId] = withCompletion(
+        mockStore.profiles[userId]
+      );
     }
 
-    return mockDelay(mockStore.profiles[userId]);
+    return mockDelay(withCompletion(mockStore.profiles[userId]));
   },
 
   async updateMyProfile(updates: Partial<Profile>): Promise<Profile> {
     if (!USE_MOCK_API) {
-      return apiClient.patch<Profile>('/profiles/me', updates);
+      const updated = await apiClient.patch<Profile>(
+        '/profiles/me',
+        updates
+      );
+
+      return withCompletion(updated);
     }
 
     const existing = await this.getMyProfile();
+
     const merged: Profile = {
       ...existing,
       ...updates,
       updatedAt: new Date().toISOString(),
     };
-    merged.completionPercentage = calculateProfileCompletion(merged);
-    mockStore.profiles[existing.userId] = merged;
-    return mockDelay(merged);
+
+    const completed = withCompletion(merged);
+    mockStore.profiles[existing.userId] = completed;
+
+    return mockDelay(completed);
   },
 };

@@ -5,7 +5,10 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
-import { OpportunityTypeBadge, VerificationBadge } from '../../components/StatusBadge';
+import {
+  OpportunityTypeBadge,
+  VerificationBadge,
+} from '../../components/StatusBadge';
 import { ToastBanner } from '../../components/ToastBanner';
 import { opportunityService } from '../../services/opportunityService';
 import type { SavedOpportunity } from '../../types';
@@ -15,38 +18,79 @@ export function SavedOpportunitiesPage() {
   const [saved, setSaved] = useState<SavedOpportunity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  const loadSaved = useCallback(async () => {
+  const fetchSaved = useCallback(() => {
+    return opportunityService.getSavedOpportunities();
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const items = await opportunityService.getSavedOpportunities();
+      const items = await fetchSaved();
       setSaved(items);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to load saved opportunities.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load saved opportunities.'
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchSaved]);
 
   useEffect(() => {
-    void loadSaved();
-  }, [loadSaved]);
+    let active = true;
+
+    fetchSaved()
+      .then((items) => {
+        if (active) {
+          setSaved(items);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load saved opportunities.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchSaved]);
 
   const handleRemove = async (opportunityId: string) => {
     try {
       await opportunityService.removeSavedOpportunity(opportunityId);
-      setSaved((prev) => prev.filter((s) => s.opportunityId !== opportunityId));
-      setToast({ type: 'success', message: 'Removed from saved opportunities.' });
+
+      setSaved((prev) =>
+        prev.filter((s) => s.opportunityId !== opportunityId)
+      );
+
+      setToast({
+        type: 'success',
+        message: 'Removed from saved opportunities.',
+      });
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to remove item.',
+        message:
+          err instanceof Error ? err.message : 'Failed to remove item.',
       });
     }
   };
@@ -73,7 +117,7 @@ export function SavedOpportunitiesPage() {
       {loading ? (
         <LoadingState message="Loading saved opportunities..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadSaved} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : saved.length === 0 ? (
         <EmptyState
           title="No saved opportunities yet"
@@ -103,6 +147,7 @@ export function SavedOpportunitiesPage() {
                     status={opportunity.status}
                   />
                 </div>
+
                 <h2 className="text-base font-bold text-slate-900">
                   <Link
                     to={`/opportunities/${opportunity.id}`}
@@ -111,9 +156,10 @@ export function SavedOpportunitiesPage() {
                     {opportunity.title}
                   </Link>
                 </h2>
+
                 <p className="text-sm text-slate-600">
-                  {opportunity.organizationName} &bull; {opportunity.location} &bull;
-                  Deadline: {formatDate(opportunity.deadline)}
+                  {opportunity.organizationName} &bull; {opportunity.location}{' '}
+                  &bull; Deadline: {formatDate(opportunity.deadline)}
                 </p>
               </div>
 
@@ -122,18 +168,26 @@ export function SavedOpportunitiesPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                    rightIcon={
+                      <ArrowRight
+                        className="h-4 w-4"
+                        aria-hidden="true"
+                      />
+                    }
                   >
                     Open
                   </Button>
                 </Link>
+
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => handleRemove(opportunity.id)}
                   aria-label={`Remove ${opportunity.title} from saved`}
                   className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                  leftIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                  leftIcon={
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  }
                 >
                   Remove
                 </Button>

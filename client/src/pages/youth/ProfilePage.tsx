@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -11,7 +12,6 @@ import { ToastBanner } from '../../components/ToastBanner';
 import { profileService } from '../../services/profileService';
 import type { EducationEntry, OpportunityType, Profile } from '../../types';
 import {
-  COMMON_SKILLS,
   KILIFI_LOCATIONS,
   OPPORTUNITY_TYPES,
   OPPORTUNITY_TYPE_LABELS,
@@ -23,9 +23,10 @@ export function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Education quick add state
@@ -40,48 +41,93 @@ export function ProfilePage() {
   const [interestInput, setInterestInput] = useState('');
   const [careerInput, setCareerInput] = useState('');
 
-  const loadProfile = useCallback(async () => {
+  const fetchProfile = useCallback(
+    () => profileService.getMyProfile(),
+    []
+  );
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const data = await profileService.getMyProfile();
+      const data = await fetchProfile();
       setProfile(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load profile.');
+      setError(
+        err instanceof Error ? err.message : 'Unable to load profile.'
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchProfile]);
 
   useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
+    let active = true;
 
-  const toggleSkill = (skill: string) => {
-    if (!profile) return;
-    const exists = profile.skills.includes(skill);
-    setProfile({
-      ...profile,
-      skills: exists
-        ? profile.skills.filter((s) => s !== skill)
-        : [...profile.skills, skill],
-    });
-  };
+    fetchProfile()
+      .then((data) => {
+        if (active) {
+          setProfile(data);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load profile.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
 
+    return () => {
+      active = false;
+    };
+  }, [fetchProfile]);
+
+  // Add a skill selected by the user
   const handleAddCustomSkill = () => {
     if (!profile || !customSkill.trim()) return;
-    if (!profile.skills.includes(customSkill.trim())) {
-      setProfile({
-        ...profile,
-        skills: [...profile.skills, customSkill.trim()],
-      });
+
+    const newSkill = customSkill.trim();
+
+    const alreadyExists = profile.skills.some(
+      (skill) => skill.toLowerCase() === newSkill.toLowerCase()
+    );
+
+    if (alreadyExists) {
+      setCustomSkill('');
+      return;
     }
+
+    setProfile({
+      ...profile,
+      skills: [...profile.skills, newSkill],
+    });
+
     setCustomSkill('');
+  };
+
+  // Remove an individual user-added skill
+  const removeSkill = (skillToRemove: string) => {
+    if (!profile) return;
+
+    setProfile({
+      ...profile,
+      skills: profile.skills.filter((skill) => skill !== skillToRemove),
+    });
   };
 
   const togglePreferredType = (type: OpportunityType) => {
     if (!profile) return;
+
     const exists = profile.preferredOpportunityTypes.includes(type);
+
     setProfile({
       ...profile,
       preferredOpportunityTypes: exists
@@ -92,6 +138,7 @@ export function ProfilePage() {
 
   const handleAddEducation = () => {
     if (!profile || !institution.trim() || !qualification.trim()) return;
+
     const newEdu: EducationEntry = {
       id: `edu-${Date.now()}`,
       institution: institution.trim(),
@@ -100,10 +147,12 @@ export function ProfilePage() {
       startYear: Number(startYear) || 2022,
       endYear: endYear ? Number(endYear) : undefined,
     };
+
     setProfile({
       ...profile,
       education: [...profile.education, newEdu],
     });
+
     setInstitution('');
     setQualification('');
     setFieldOfStudy('');
@@ -111,6 +160,7 @@ export function ProfilePage() {
 
   const handleRemoveEducation = (eduId: string) => {
     if (!profile) return;
+
     setProfile({
       ...profile,
       education: profile.education.filter((e) => e.id !== eduId),
@@ -123,12 +173,14 @@ export function ProfilePage() {
     clear: () => void
   ) => {
     if (!profile || !value.trim()) return;
+
     if (!profile[field].includes(value.trim())) {
       setProfile({
         ...profile,
         [field]: [...profile[field], value.trim()],
       });
     }
+
     clear();
   };
 
@@ -137,13 +189,21 @@ export function ProfilePage() {
     if (!profile) return;
 
     const errs: Record<string, string> = {};
-    if (!profile.fullName.trim()) errs.fullName = 'Full name is required.';
-    if (!profile.location.trim()) errs.location = 'Location is required.';
+
+    if (!profile.fullName.trim()) {
+      errs.fullName = 'Full name is required.';
+    }
+
+    if (!profile.location.trim()) {
+      errs.location = 'Location is required.';
+    }
+
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
     setSaving(true);
     setToast(null);
+
     try {
       const updated = await profileService.updateMyProfile(profile);
       setProfile(updated);
@@ -154,7 +214,8 @@ export function ProfilePage() {
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save profile.',
+        message:
+          err instanceof Error ? err.message : 'Failed to save profile.',
       });
     } finally {
       setSaving(false);
@@ -162,8 +223,14 @@ export function ProfilePage() {
   };
 
   if (loading) return <LoadingState message="Loading your profile..." />;
+
   if (error || !profile) {
-    return <ErrorState message={error || 'Profile unavailable.'} onRetry={loadProfile} />;
+    return (
+      <ErrorState
+        message={error || 'Profile unavailable.'}
+        onRetry={handleRetry}
+      />
+    );
   }
 
   const liveCompletion = calculateProfileCompletion(profile);
@@ -191,15 +258,21 @@ export function ProfilePage() {
       <form onSubmit={handleSave} noValidate className="space-y-6">
         {/* Personal Info */}
         <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-lg font-bold text-slate-900">Personal Information</h2>
+          <h2 className="text-lg font-bold text-slate-900">
+            Personal Information
+          </h2>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               label="Full Name"
               required
               value={profile.fullName}
-              onChange={(e) => setProfile({ ...profile, fullName: e.target.value })}
+              onChange={(e) =>
+                setProfile({ ...profile, fullName: e.target.value })
+              }
               error={fieldErrors.fullName}
             />
+
             <Input
               label="Email Address"
               type="email"
@@ -207,29 +280,42 @@ export function ProfilePage() {
               disabled
               helperText="Account email cannot be changed here."
             />
+
             <Input
               label="Phone Number"
               type="tel"
               value={profile.phone || ''}
-              onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+              onChange={(e) =>
+                setProfile({ ...profile, phone: e.target.value })
+              }
               placeholder="+254 712 345 678"
             />
+
             <Select
               label="Primary Kilifi Location"
               required
               value={profile.location}
-              onChange={(e) => setProfile({ ...profile, location: e.target.value })}
+              onChange={(e) =>
+                setProfile({ ...profile, location: e.target.value })
+              }
               error={fieldErrors.location}
-              options={KILIFI_LOCATIONS.map((l) => ({ value: l, label: l }))}
+              options={KILIFI_LOCATIONS.map((l) => ({
+                value: l,
+                label: l,
+              }))}
             />
           </div>
+
           <Textarea
             label="Short Bio"
             rows={3}
             value={profile.bio || ''}
-            onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
+            onChange={(e) =>
+              setProfile({ ...profile, bio: e.target.value })
+            }
             placeholder="Share a brief summary of your background, goals, and strengths..."
           />
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               label="LinkedIn URL (Optional)"
@@ -240,6 +326,7 @@ export function ProfilePage() {
               }
               placeholder="https://linkedin.com/in/..."
             />
+
             <Input
               label="Portfolio / GitHub URL (Optional)"
               type="url"
@@ -255,6 +342,7 @@ export function ProfilePage() {
         {/* Education */}
         <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
           <h2 className="text-lg font-bold text-slate-900">Education</h2>
+
           {profile.education.length > 0 && (
             <ul className="space-y-2">
               {profile.education.map((edu) => (
@@ -270,6 +358,7 @@ export function ProfilePage() {
                       {edu.fieldOfStudy} ({edu.startYear} – {edu.endYear || 'Present'})
                     </p>
                   </div>
+
                   <button
                     type="button"
                     onClick={() => handleRemoveEducation(edu.id)}
@@ -290,18 +379,21 @@ export function ProfilePage() {
               onChange={(e) => setInstitution(e.target.value)}
               placeholder="e.g. Pwani University or Kilifi VTC"
             />
+
             <Input
               label="Qualification"
               value={qualification}
               onChange={(e) => setQualification(e.target.value)}
               placeholder="e.g. Diploma in IT / KCSE"
             />
+
             <Input
               label="Field of Study"
               value={fieldOfStudy}
               onChange={(e) => setFieldOfStudy(e.target.value)}
               placeholder="e.g. Computer Science"
             />
+
             <div className="grid grid-cols-2 gap-2">
               <Input
                 label="Start Year"
@@ -309,6 +401,7 @@ export function ProfilePage() {
                 value={startYear}
                 onChange={(e) => setStartYear(e.target.value)}
               />
+
               <Input
                 label="End Year"
                 type="number"
@@ -316,6 +409,7 @@ export function ProfilePage() {
                 onChange={(e) => setEndYear(e.target.value)}
               />
             </div>
+
             <div className="sm:col-span-2">
               <Button
                 type="button"
@@ -332,41 +426,61 @@ export function ProfilePage() {
 
         {/* Skills */}
         <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-lg font-bold text-slate-900">Skills</h2>
-          <p className="text-xs text-slate-500">
-            Select your skills or add custom ones below.
-          </p>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">My Skills</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Add skills you have learned or developed. You can remove them anytime.
+            </p>
+          </div>
+
           <div className="flex flex-wrap gap-2">
-            {COMMON_SKILLS.map((skill) => {
-              const selected = profile.skills.includes(skill);
-              return (
-                <button
+            {profile.skills.length === 0 ? (
+              <p className="text-sm text-slate-400">
+                You haven't added any skills yet.
+              </p>
+            ) : (
+              profile.skills.map((skill) => (
+                <span
                   key={skill}
-                  type="button"
-                  onClick={() => toggleSkill(skill)}
-                  aria-pressed={selected}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                    selected
-                      ? 'border-teal-700 bg-teal-700 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
+                  className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-sm text-teal-800"
                 >
                   {skill}
-                </button>
-              );
-            })}
+                  <button
+                    type="button"
+                    onClick={() => removeSkill(skill)}
+                    aria-label={`Remove ${skill}`}
+                    className="font-bold text-teal-700 hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))
+            )}
           </div>
-          <div className="flex gap-2 max-w-sm">
+
+          <div className="flex max-w-sm gap-2">
             <input
               type="text"
-              aria-label="Add custom skill"
+              aria-label="Add a skill"
               value={customSkill}
               onChange={(e) => setCustomSkill(e.target.value)}
-              placeholder="Add another skill..."
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustomSkill();
+                }
+              }}
+              placeholder="Enter a skill..."
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
-            <Button type="button" variant="outline" size="sm" onClick={handleAddCustomSkill}>
-              Add
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleAddCustomSkill}
+            >
+              Add Skill
             </Button>
           </div>
         </section>
@@ -377,9 +491,12 @@ export function ProfilePage() {
             <h2 className="text-lg font-bold text-slate-900">
               Preferred Opportunity Types
             </h2>
+
             <div className="mt-3 flex flex-wrap gap-2">
               {OPPORTUNITY_TYPES.map((type) => {
-                const selected = profile.preferredOpportunityTypes.includes(type);
+                const selected =
+                  profile.preferredOpportunityTypes.includes(type);
+
                 return (
                   <button
                     key={type}
@@ -401,7 +518,10 @@ export function ProfilePage() {
 
           <div className="grid gap-6 sm:grid-cols-2 pt-2 border-t border-slate-100">
             <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-slate-900">Interests</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Interests
+              </h3>
+
               <div className="flex flex-wrap gap-1.5">
                 {profile.interests.map((item) => (
                   <span
@@ -415,7 +535,9 @@ export function ProfilePage() {
                       onClick={() =>
                         setProfile({
                           ...profile,
-                          interests: profile.interests.filter((i) => i !== item),
+                          interests: profile.interests.filter(
+                            (i) => i !== item
+                          ),
                         })
                       }
                       className="text-slate-400 hover:text-rose-600"
@@ -425,6 +547,7 @@ export function ProfilePage() {
                   </span>
                 ))}
               </div>
+
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -434,6 +557,7 @@ export function ProfilePage() {
                   placeholder="e.g. Marine Conservation"
                   className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
+
                 <Button
                   type="button"
                   variant="outline"
@@ -453,6 +577,7 @@ export function ProfilePage() {
               <h3 className="text-sm font-semibold text-slate-900">
                 Career Interests
               </h3>
+
               <div className="flex flex-wrap gap-1.5">
                 {profile.careerInterests.map((item) => (
                   <span
@@ -478,6 +603,7 @@ export function ProfilePage() {
                   </span>
                 ))}
               </div>
+
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -487,6 +613,7 @@ export function ProfilePage() {
                   placeholder="e.g. Software Engineering"
                   className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
+
                 <Button
                   type="button"
                   variant="outline"
@@ -505,7 +632,12 @@ export function ProfilePage() {
         </section>
 
         <div className="flex justify-end">
-          <Button type="submit" variant="primary" size="lg" isLoading={saving}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            isLoading={saving}
+          >
             Save Profile Changes
           </Button>
         </div>

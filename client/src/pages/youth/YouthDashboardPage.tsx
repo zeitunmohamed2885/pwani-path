@@ -14,15 +14,21 @@ import { LoadingState } from '../../components/LoadingState';
 import { OpportunityCard } from '../../components/OpportunityCard';
 import { ProfileCompletion } from '../../components/ProfileCompletion';
 import { StatusBadge } from '../../components/StatusBadge';
-import { useAuth } from '../../features/auth/AuthContext';
+import { useAuth } from '../../features/auth/useAuth';
 import { applicationService } from '../../services/applicationService';
 import { opportunityService } from '../../services/opportunityService';
 import { profileService } from '../../services/profileService';
-import type { Application, Opportunity, Profile, SavedOpportunity } from '../../types';
+import type {
+  Application,
+  Opportunity,
+  Profile,
+  SavedOpportunity,
+} from '../../types';
 import { formatDate, getDaysUntilDeadline } from '../../utils/formatters';
 
 export function YouthDashboardPage() {
   const { user } = useAuth();
+
   const [profile, setProfile] = useState<Profile | null>(null);
   const [recommended, setRecommended] = useState<Opportunity[]>([]);
   const [saved, setSaved] = useState<SavedOpportunity[]>([]);
@@ -30,31 +36,49 @@ export function YouthDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadDashboard = useCallback(async () => {
+  const fetchDashboard = useCallback(async () => {
+    const [prof, oppsRes, savedList, myApps] = await Promise.all([
+      profileService.getMyProfile(),
+      opportunityService.getOpportunities({
+        verifiedOnly: true,
+        page: 1,
+        limit: 6,
+      }),
+      opportunityService.getSavedOpportunities(),
+      applicationService.getMyApplications(),
+    ]);
+
+    const ranked = [...oppsRes.items].sort((a, b) => {
+      const aScore =
+        (prof.preferredOpportunityTypes.includes(a.type) ? 2 : 0) +
+        a.requiredSkills.filter((s) => prof.skills.includes(s)).length;
+
+      const bScore =
+        (prof.preferredOpportunityTypes.includes(b.type) ? 2 : 0) +
+        b.requiredSkills.filter((s) => prof.skills.includes(s)).length;
+
+      return bScore - aScore;
+    });
+
+    return {
+      profile: prof,
+      saved: savedList,
+      applications: myApps,
+      recommended: ranked.slice(0, 3),
+    };
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const [prof, oppsRes, savedList, myApps] = await Promise.all([
-        profileService.getMyProfile(),
-        opportunityService.getOpportunities({ verifiedOnly: true, page: 1, limit: 6 }),
-        opportunityService.getSavedOpportunities(),
-        applicationService.getMyApplications(),
-      ]);
-      setProfile(prof);
-      setSaved(savedList);
-      setApplications(myApps);
 
-      // Rank recommended opportunities by matching preferred types or skills
-      const ranked = [...oppsRes.items].sort((a, b) => {
-        const aScore =
-          (prof.preferredOpportunityTypes.includes(a.type) ? 2 : 0) +
-          a.requiredSkills.filter((s) => prof.skills.includes(s)).length;
-        const bScore =
-          (prof.preferredOpportunityTypes.includes(b.type) ? 2 : 0) +
-          b.requiredSkills.filter((s) => prof.skills.includes(s)).length;
-        return bScore - aScore;
-      });
-      setRecommended(ranked.slice(0, 3));
+    try {
+      const result = await fetchDashboard();
+
+      setProfile(result.profile);
+      setSaved(result.saved);
+      setApplications(result.applications);
+      setRecommended(result.recommended);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unable to load your dashboard.'
@@ -62,18 +86,44 @@ export function YouthDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchDashboard]);
 
   useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard]);
+    let active = true;
+
+    fetchDashboard()
+      .then((result) => {
+        if (!active) return;
+
+        setProfile(result.profile);
+        setSaved(result.saved);
+        setApplications(result.applications);
+        setRecommended(result.recommended);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error ? err.message : 'Unable to load your dashboard.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchDashboard]);
 
   if (loading) {
     return <LoadingState message="Loading your dashboard..." />;
   }
 
   if (error) {
-    return <ErrorState message={error} onRetry={loadDashboard} />;
+    return <ErrorState message={error} onRetry={handleRetry} />;
   }
 
   const upcomingDeadlines = saved
@@ -97,6 +147,7 @@ export function YouthDashboardPage() {
             Kilifi County.
           </p>
         </div>
+
         <Link to="/opportunities">
           <Button
             variant="primary"
@@ -238,7 +289,8 @@ export function YouthDashboardPage() {
                       {app.opportunityTitle}
                     </Link>
                     <p className="truncate text-xs text-slate-500">
-                      {app.organizationName} &bull; Applied {formatDate(app.submittedAt)}
+                      {app.organizationName} &bull; Applied{' '}
+                      {formatDate(app.submittedAt)}
                     </p>
                   </div>
                   <StatusBadge status={app.status} />
@@ -269,6 +321,7 @@ export function YouthDashboardPage() {
             <ul className="divide-y divide-slate-100">
               {upcomingDeadlines.map((opp) => {
                 const days = getDaysUntilDeadline(opp.deadline);
+
                 return (
                   <li
                     key={opp.id}
@@ -282,7 +335,8 @@ export function YouthDashboardPage() {
                         {opp.title}
                       </Link>
                       <p className="truncate text-xs text-slate-500">
-                        {opp.organizationName} &bull; Due {formatDate(opp.deadline)}
+                        {opp.organizationName} &bull; Due{' '}
+                        {formatDate(opp.deadline)}
                       </p>
                     </div>
                     <span

@@ -39,3 +39,10 @@ api/.devin/
 
 # Generated NestJS assistant guidance
 api/AGENTS.md
+
+# Private uploaded documents
+api/private-uploads/
+
+# Temporary administrative scripts and credentials
+api/password reset org.txt
+api/reset-admin-password.mjs

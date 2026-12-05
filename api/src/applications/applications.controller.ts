@@ -1,14 +1,21 @@
 
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Req,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import type { Request, Response } from 'express';
 import { ApplicationsService } from './applications.service.js';
 import { CreateApplicationDto } from './dto/create-application.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -32,15 +39,40 @@ export class ApplicationsController {
 
   @Post(':opportunityId')
   @Roles('YOUTH')
+  @UseInterceptors(
+    FileInterceptor('resume', {
+      storage: memoryStorage(),
+      limits: {
+        fileSize: 5 * 1024 * 1024,
+        files: 1,
+      },
+      fileFilter: (_req, file, callback) => {
+        const isPdf =
+          file.mimetype === 'application/pdf' &&
+          file.originalname.toLowerCase().endsWith('.pdf');
+
+        if (!isPdf) {
+          return callback(
+            new BadRequestException('Only PDF CV files are accepted'),
+            false,
+          );
+        }
+
+        callback(null, true);
+      },
+    }),
+  )
   create(
     @Req() req: AuthenticatedRequest,
     @Param('opportunityId') opportunityId: string,
     @Body() dto: CreateApplicationDto,
+    @UploadedFile() file: Express.Multer.File,
   ) {
     return this.applicationsService.create(
       req.user.id,
       opportunityId,
       dto,
+      file,
     );
   }
 
@@ -60,5 +92,30 @@ export class ApplicationsController {
       req.user.id,
       opportunityId,
     );
+  }
+
+  @Get(':id/cv')
+  @Roles('ORGANIZATION', 'ADMIN')
+  async downloadCv(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    const cv = await this.applicationsService.getCvForDownload(
+      id,
+      req.user.id,
+      req.user.role,
+    );
+
+    return res.download(cv.filePath, cv.fileName);
+  }
+
+  @Patch(':id/withdraw')
+  @Roles('YOUTH')
+  withdraw(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.applicationsService.withdraw(req.user.id, id);
   }
 }

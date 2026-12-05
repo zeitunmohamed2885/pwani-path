@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -40,22 +41,29 @@ export function OpportunityFormPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!id) return;
-    setLoading(true);
+
+    let active = true;
+
     opportunityService
       .getOpportunityById(id)
       .then((opp) => {
+        if (!active) return;
+
         setTitle(opp.title);
         setType(opp.type);
         setLocation(opp.location);
         setDeadline(opp.deadline.slice(0, 10));
         setStipendOrSalary(opp.stipendOrSalary || '');
-        setSlotsAvailable(opp.slotsAvailable ? String(opp.slotsAvailable) : '');
+        setSlotsAvailable(
+          opp.slotsAvailable ? String(opp.slotsAvailable) : ''
+        );
         setDescription(opp.description);
         setRequirementsText(opp.requirements.join('\n'));
         setSkillsText(opp.requiredSkills.join(', '));
@@ -65,31 +73,51 @@ export function OpportunityFormPage() {
         setApplicationEmail(opp.applicationEmail || '');
       })
       .catch((err) => {
+        if (!active) return;
+
         setLoadError(
           err instanceof Error ? err.message : 'Unable to load opportunity.'
         );
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const validate = (): boolean => {
     const next: Record<string, string> = {};
+
     if (!title.trim()) next.title = 'Title is required.';
     if (!location) next.location = 'Location is required.';
+
     if (!deadline) {
       next.deadline = 'Application deadline is required.';
     } else if (new Date(deadline) <= new Date()) {
       next.deadline = 'Deadline must be a future date.';
     }
+
     if (!description.trim() || description.trim().length < 30) {
-      next.description = 'Please provide a clear description (at least 30 characters).';
+      next.description =
+        'Please provide a clear description (at least 30 characters).';
     }
-    if (applicationMethod === 'EXTERNAL_LINK' && !externalApplicationUrl.trim()) {
+
+    if (
+      applicationMethod === 'EXTERNAL_LINK' &&
+      !externalApplicationUrl.trim()
+    ) {
       next.externalApplicationUrl = 'External application URL is required.';
     }
+
     if (applicationMethod === 'EMAIL' && !applicationEmail.trim()) {
       next.applicationEmail = 'Application email is required.';
     }
+
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -103,6 +131,7 @@ export function OpportunityFormPage() {
 
     setSaving(true);
     setToast(null);
+
     const payload = {
       title: title.trim(),
       type,
@@ -135,19 +164,26 @@ export function OpportunityFormPage() {
       } else {
         await opportunityService.createOpportunity(payload);
       }
+
       navigate('/organization/opportunities');
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save opportunity.',
+        message:
+          err instanceof Error ? err.message : 'Failed to save opportunity.',
       });
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) return <LoadingState message="Loading opportunity form..." />;
-  if (loadError) return <ErrorState message={loadError} />;
+  if (loading) {
+    return <LoadingState message="Loading opportunity form..." />;
+  }
+
+  if (loadError) {
+    return <ErrorState message={loadError} />;
+  }
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -164,8 +200,8 @@ export function OpportunityFormPage() {
           {isEditing ? 'Edit Opportunity' : 'Post a New Opportunity'}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Submitted opportunities are reviewed by PwaniPath administrators before
-          receiving a Verified badge.
+          Submitted opportunities are reviewed by PwaniPath administrators
+          before receiving a Verified badge.
         </p>
       </div>
 
@@ -177,7 +213,7 @@ export function OpportunityFormPage() {
         />
       )}
 
-      <form className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+      <form className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
         <Input
           label="Opportunity Title"
           required
@@ -198,14 +234,19 @@ export function OpportunityFormPage() {
               label: OPPORTUNITY_TYPE_LABELS[t],
             }))}
           />
+
           <Select
             label="Kilifi Location"
             required
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             error={errors.location}
-            options={KILIFI_LOCATIONS.map((l) => ({ value: l, label: l }))}
+            options={KILIFI_LOCATIONS.map((l) => ({
+              value: l,
+              label: l,
+            }))}
           />
+
           <Input
             label="Application Deadline"
             type="date"
@@ -223,6 +264,7 @@ export function OpportunityFormPage() {
             onChange={(e) => setStipendOrSalary(e.target.value)}
             placeholder="e.g. KES 20,000 / month or Full Scholarship"
           />
+
           <Input
             label="Available Slots"
             type="number"
@@ -278,6 +320,7 @@ export function OpportunityFormPage() {
               { value: 'EMAIL', label: 'Email Application' },
             ]}
           />
+
           {applicationMethod === 'EXTERNAL_LINK' && (
             <Input
               label="External Application URL"
@@ -289,6 +332,7 @@ export function OpportunityFormPage() {
               placeholder="https://..."
             />
           )}
+
           {applicationMethod === 'EMAIL' && (
             <Input
               label="Application Email"
@@ -311,6 +355,7 @@ export function OpportunityFormPage() {
           >
             Save as Draft
           </Button>
+
           <Button
             type="button"
             variant="primary"

@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Briefcase, Globe, MapPin } from 'lucide-react';
@@ -9,7 +10,7 @@ import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { Textarea } from '../../components/Textarea';
 import { ToastBanner } from '../../components/ToastBanner';
-import { useAuth } from '../../features/auth/AuthContext';
+import { useAuth } from '../../features/auth/useAuth';
 import { mentorshipService } from '../../services/mentorshipService';
 import type { Mentor } from '../../types';
 
@@ -28,16 +29,25 @@ export function MentorDetailPage() {
   const [message, setMessage] = useState('');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  const loadMentor = useCallback(async () => {
-    if (!id) return;
+  const fetchMentor = useCallback(() => {
+    if (!id) {
+      return Promise.reject(new Error('Mentor not found.'));
+    }
+
+    return mentorshipService.getMentorById(id);
+  }, [id]);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const data = await mentorshipService.getMentorById(id);
+      const data = await fetchMentor();
       setMentor(data);
       setFocusArea(data.expertise[0] || 'Career Strategy');
     } catch (err) {
@@ -47,17 +57,43 @@ export function MentorDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [fetchMentor]);
 
   useEffect(() => {
-    void loadMentor();
-  }, [loadMentor]);
+    let active = true;
+
+    fetchMentor()
+      .then((data) => {
+        if (active) {
+          setMentor(data);
+          setFocusArea(data.expertise[0] || 'Career Strategy');
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load mentor profile.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchMentor]);
 
   const handleOpenRequest = () => {
     if (!isAuthenticated) {
       navigate('/login', { state: { from: `/mentors/${id}` } });
       return;
     }
+
     setModalOpen(true);
   };
 
@@ -66,14 +102,22 @@ export function MentorDetailPage() {
     if (!mentor) return;
 
     const errs: Record<string, string> = {};
-    if (!goal.trim()) errs.goal = 'Please state your mentorship goal.';
-    if (!message.trim() || message.trim().length < 20) {
-      errs.message = 'Please write a short introduction (at least 20 characters).';
+
+    if (!goal.trim()) {
+      errs.goal = 'Please state your mentorship goal.';
     }
+
+    if (!message.trim() || message.trim().length < 20) {
+      errs.message =
+        'Please write a short introduction (at least 20 characters).';
+    }
+
     setFormErrors(errs);
+
     if (Object.keys(errs).length > 0) return;
 
     setSubmitting(true);
+
     try {
       await mentorshipService.requestMentorship({
         mentorId: mentor.id,
@@ -81,6 +125,7 @@ export function MentorDetailPage() {
         preferredFocusArea: focusArea,
         message: message.trim(),
       });
+
       setModalOpen(false);
       setGoal('');
       setMessage('');
@@ -92,19 +137,24 @@ export function MentorDetailPage() {
       setToast({
         type: 'error',
         message:
-          err instanceof Error ? err.message : 'Unable to send mentorship request.',
+          err instanceof Error
+            ? err.message
+            : 'Unable to send mentorship request.',
       });
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) return <LoadingState message="Loading mentor profile..." />;
+  if (loading) {
+    return <LoadingState message="Loading mentor profile..." />;
+  }
+
   if (error || !mentor) {
     return (
       <ErrorState
         message={error || 'Mentor not found.'}
-        onRetry={loadMentor}
+        onRetry={handleRetry}
       />
     );
   }
@@ -165,11 +215,15 @@ export function MentorDetailPage() {
 
         <section className="space-y-2">
           <h2 className="text-base font-bold text-slate-900">About</h2>
-          <p className="text-sm leading-relaxed text-slate-700">{mentor.bio}</p>
+          <p className="text-sm leading-relaxed text-slate-700">
+            {mentor.bio}
+          </p>
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-bold text-slate-900">Areas of Expertise</h2>
+          <h2 className="text-base font-bold text-slate-900">
+            Areas of Expertise
+          </h2>
           <div className="flex flex-wrap gap-2">
             {mentor.expertise.map((item) => (
               <span
@@ -214,8 +268,12 @@ export function MentorDetailPage() {
             label="Focus Area"
             value={focusArea}
             onChange={(e) => setFocusArea(e.target.value)}
-            options={mentor.expertise.map((exp) => ({ value: exp, label: exp }))}
+            options={mentor.expertise.map((exp) => ({
+              value: exp,
+              label: exp,
+            }))}
           />
+
           <Input
             label="Your Mentorship Goal"
             required
@@ -224,6 +282,7 @@ export function MentorDetailPage() {
             error={formErrors.goal}
             placeholder="e.g. Prepare my portfolio for web development internships"
           />
+
           <Textarea
             label="Introduction Message"
             required
@@ -233,6 +292,7 @@ export function MentorDetailPage() {
             error={formErrors.message}
             placeholder="Introduce yourself and share what guidance you are looking for..."
           />
+
           <div className="flex justify-end gap-2 pt-2">
             <Button
               variant="outline"

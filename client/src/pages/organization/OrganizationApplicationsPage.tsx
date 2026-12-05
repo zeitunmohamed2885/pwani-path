@@ -1,5 +1,6 @@
+
 import { useCallback, useEffect, useState } from 'react';
-import { Users } from 'lucide-react';
+import { Download, Users } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
@@ -22,16 +23,24 @@ const PERMITTED_ORG_STATUSES: Exclude<ApplicationStatus, 'WITHDRAWN'>[] = [
 export function OrganizationApplicationsPage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingCvId, setDownloadingCvId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const fetchApplications = useCallback(
+    () => organizationService.getOrganizationApplications(),
+    []
   );
 
-  const loadApplications = useCallback(async () => {
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const items = await organizationService.getOrganizationApplications();
+      const items = await fetchApplications();
       setApplications(items);
     } catch (err) {
       setError(
@@ -40,11 +49,69 @@ export function OrganizationApplicationsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchApplications]);
 
   useEffect(() => {
-    void loadApplications();
-  }, [loadApplications]);
+    let active = true;
+
+    fetchApplications()
+      .then((items) => {
+        if (active) {
+          setApplications(items);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load applications.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchApplications]);
+
+  const handleDownloadCv = async (appId: string) => {
+    setDownloadingCvId(appId);
+
+    try {
+      const blob = await applicationService.downloadApplicationCv(appId);
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+
+      link.href = downloadUrl;
+      link.download = `application-${appId}-cv.pdf`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(downloadUrl);
+      }, 1000);
+
+      setToast({
+        type: 'success',
+        message: 'CV download started.',
+      });
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Unable to download this CV.',
+      });
+    } finally {
+      setDownloadingCvId(null);
+    }
+  };
 
   const handleStatusChange = async (
     appId: string,
@@ -55,7 +122,11 @@ export function OrganizationApplicationsPage() {
         appId,
         nextStatus
       );
-      setApplications((prev) => prev.map((a) => (a.id === appId ? updated : a)));
+
+      setApplications((prev) =>
+        prev.map((a) => (a.id === appId ? updated : a))
+      );
+
       setToast({
         type: 'success',
         message: `Application updated to ${nextStatus.replace(/_/g, ' ')}.`,
@@ -63,7 +134,8 @@ export function OrganizationApplicationsPage() {
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to update status.',
+        message:
+          err instanceof Error ? err.message : 'Failed to update status.',
       });
     }
   };
@@ -90,7 +162,7 @@ export function OrganizationApplicationsPage() {
       {loading ? (
         <LoadingState message="Loading applications..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadApplications} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : applications.length === 0 ? (
         <EmptyState
           title="No applications received yet"
@@ -102,25 +174,29 @@ export function OrganizationApplicationsPage() {
           {applications.map((app) => (
             <article
               key={app.id}
-              className="rounded-xl border border-slate-200 bg-white p-5 space-y-3"
+              className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
             >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
                     {app.applicantName}
                   </h2>
+
                   <p className="text-xs text-slate-600">
-                    {app.applicantEmail} &bull; {app.applicantLocation || 'Kilifi County'}{' '}
-                    &bull; Applied {formatDate(app.submittedAt)}
+                    {app.applicantEmail} &bull;{' '}
+                    {app.applicantLocation || 'Kilifi County'} &bull; Applied{' '}
+                    {formatDate(app.submittedAt)}
                   </p>
+
                   <p className="mt-1 text-xs font-semibold text-teal-800">
                     For: {app.opportunityTitle}
                   </p>
                 </div>
+
                 <StatusBadge status={app.status} />
               </div>
 
-              <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700 border border-slate-100">
+              <p className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm text-slate-700">
                 {app.coverNote}
               </p>
 
@@ -137,19 +213,38 @@ export function OrganizationApplicationsPage() {
                 </div>
               )}
 
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={downloadingCvId === app.id}
+                  onClick={() => handleDownloadCv(app.id)}
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  {downloadingCvId === app.id
+                    ? 'Downloading...'
+                    : 'Download CV'}
+                </Button>
+              </div>
+
               {app.status !== 'WITHDRAWN' && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                   <span className="text-xs font-medium text-slate-500">
                     Update status:
                   </span>
+
                   <div className="flex flex-wrap gap-1.5">
                     {PERMITTED_ORG_STATUSES.map((statusOption) => (
                       <Button
                         key={statusOption}
                         size="sm"
-                        variant={app.status === statusOption ? 'primary' : 'outline'}
+                        variant={
+                          app.status === statusOption ? 'primary' : 'outline'
+                        }
                         disabled={app.status === statusOption}
-                        onClick={() => handleStatusChange(app.id, statusOption)}
+                        onClick={() =>
+                          handleStatusChange(app.id, statusOption)
+                        }
                       >
                         {statusOption.replace(/_/g, ' ')}
                       </Button>

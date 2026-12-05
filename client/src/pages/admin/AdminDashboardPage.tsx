@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -22,39 +23,79 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const fetchDashboardData = useCallback(async () => {
+    const [statsData, opps] = await Promise.all([
+      adminService.getStatistics(),
+      adminService.getAllOpportunities(),
+    ]);
+
+    return {
+      statsData,
+      pendingOpportunities: opps.filter(
+        (opp) =>
+          opp.status === 'SUBMITTED' || opp.status === 'UNDER_REVIEW'
+      ),
+    };
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const [statsData, opps] = await Promise.all([
-        adminService.getStatistics(),
-        adminService.getAllOpportunities(),
-      ]);
-      setStats(statsData);
-      setPendingOpps(
-        opps.filter(
-          (o) => o.status === 'SUBMITTED' || o.status === 'UNDER_REVIEW'
-        )
-      );
+      const data = await fetchDashboardData();
+      setStats(data.statsData);
+      setPendingOpps(data.pendingOpportunities);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to load admin dashboard.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load admin dashboard.'
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchDashboardData]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
 
-  if (loading) return <LoadingState message="Loading admin overview..." />;
+    fetchDashboardData()
+      .then((data) => {
+        if (!active) return;
+
+        setStats(data.statsData);
+        setPendingOpps(data.pendingOpportunities);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load admin dashboard.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchDashboardData]);
+
+  if (loading) {
+    return <LoadingState message="Loading admin overview..." />;
+  }
+
   if (error || !stats) {
     return (
       <ErrorState
         message={error || 'Unable to load statistics.'}
-        onRetry={loadData}
+        onRetry={handleRetry}
       />
     );
   }
@@ -75,7 +116,12 @@ export function AdminDashboardPage() {
     {
       label: 'Verified Opportunities',
       value: stats.verifiedOpportunities,
-      icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />,
+      icon: (
+        <CheckCircle2
+          className="h-4 w-4 text-emerald-600"
+          aria-hidden="true"
+        />
+      ),
       to: '/admin/opportunities',
     },
     {
@@ -100,7 +146,7 @@ export function AdminDashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">
             Administrator Dashboard
@@ -120,7 +166,7 @@ export function AdminDashboardPage() {
           <Link
             key={card.label}
             to={card.to}
-            className="rounded-xl border border-slate-200 bg-white p-5 hover:border-teal-300 transition-colors"
+            className="rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-teal-300"
           >
             <div className="flex items-center justify-between text-slate-500">
               <span className="text-xs font-semibold uppercase tracking-wider">
@@ -135,7 +181,7 @@ export function AdminDashboardPage() {
         ))}
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -162,7 +208,7 @@ export function AdminDashboardPage() {
             {pendingOpps.map((opp) => (
               <li
                 key={opp.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3"
+                className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
               >
                 <div>
                   <p className="text-sm font-semibold text-slate-900">

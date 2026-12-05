@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
@@ -11,11 +12,17 @@ export function AdminApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadApplications = useCallback(async () => {
+  const fetchApplications = useCallback(
+    () => adminService.getAllApplications(),
+    []
+  );
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const items = await adminService.getAllApplications();
+      const items = await fetchApplications();
       setApplications(items);
     } catch (err) {
       setError(
@@ -24,11 +31,35 @@ export function AdminApplicationsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchApplications]);
 
   useEffect(() => {
-    void loadApplications();
-  }, [loadApplications]);
+    let active = true;
+
+    fetchApplications()
+      .then((items) => {
+        if (active) {
+          setApplications(items);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load applications.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchApplications]);
 
   return (
     <div className="space-y-6">
@@ -44,7 +75,7 @@ export function AdminApplicationsPage() {
       {loading ? (
         <LoadingState message="Loading applications..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadApplications} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">

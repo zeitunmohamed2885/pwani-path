@@ -1,3 +1,4 @@
+
 import {
   ConflictException,
   Injectable,
@@ -29,13 +30,29 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    const user = await this.prisma.user.create({
-      data: {
-        email,
-        passwordHash,
-        fullName,
-        role: 'YOUTH',
-      },
+    // Create the user and initial youth profile atomically.
+    const user = await this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          fullName,
+          role: 'YOUTH',
+        },
+      });
+
+      await tx.profile.create({
+        data: {
+          userId: createdUser.id,
+          location: 'Kilifi County',
+          skills: [],
+          interests: [],
+          careerInterests: [],
+          preferredOpportunityTypes: [],
+        },
+      });
+
+      return createdUser;
     });
 
     return {

@@ -1,3 +1,4 @@
+
 import { Link } from 'react-router-dom';
 import { Compass } from 'lucide-react';
 
@@ -15,7 +16,8 @@ export function Footer() {
                 Pwani<span className="text-teal-700">Path</span>
               </span>
             </Link>
-            <p className="mt-3 text-sm text-slate-600 max-w-xs">
+
+            <p className="mt-3 max-w-xs text-sm text-slate-600">
               Connecting young people across Kilifi County with verified employment,
               internships, skills training, scholarships, and mentorship.
             </p>
@@ -55,8 +57,8 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-8 border-t border-slate-200 pt-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <p>&copy; {new Date().getFullYear()} PwaniPath Kilifi County. All rights reserved.</p>
+        <div className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-slate-200 pt-6 text-xs text-slate-500 sm:flex-row">
+          <p>&copy; 2026 PwaniPath Kilifi County. All rights reserved.</p>
           <p>Youth Opportunity &amp; Empowerment Platform</p>
         </div>
       </div>

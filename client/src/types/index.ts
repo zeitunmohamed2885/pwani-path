@@ -240,10 +240,12 @@ export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
-  role: Exclude<UserRole, 'ADMIN'>;
+  role: Exclude<UserRole, 'ADMIN' | 'MENTOR'>;
   location?: string;
   organizationName?: string;
   sector?: string;
+  organizationDescription?: string;
+  contactEmail?: string;
 }
 
 export interface OpportunityQueryParams {

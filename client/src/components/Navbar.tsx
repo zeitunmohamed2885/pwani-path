@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Bell, Compass, LogOut, Menu, X } from 'lucide-react';
-import { useAuth } from '../features/auth/AuthContext';
+import { useAuth } from '../features/auth/useAuth';
 import { getNavItemsForRole, getRoleHomeRoute } from '../utils/navigation';
 import { Button } from './Button';
 

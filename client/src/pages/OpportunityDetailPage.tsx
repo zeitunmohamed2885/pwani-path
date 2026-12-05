@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -12,16 +13,19 @@ import {
   MapPin,
   ShieldCheck,
   Users,
+  FileText,
 } from 'lucide-react';
 import { Button } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
-import { Input } from '../components/Input';
 import { LoadingState } from '../components/LoadingState';
 import { Modal } from '../components/Modal';
-import { OpportunityTypeBadge, VerificationBadge } from '../components/StatusBadge';
+import {
+  OpportunityTypeBadge,
+  VerificationBadge,
+} from '../components/StatusBadge';
 import { Textarea } from '../components/Textarea';
 import { ToastBanner } from '../components/ToastBanner';
-import { useAuth } from '../features/auth/AuthContext';
+import { useAuth } from '../features/auth/useAuth';
 import { applicationService } from '../services/applicationService';
 import { opportunityService } from '../services/opportunityService';
 import type { Opportunity } from '../types';
@@ -30,6 +34,7 @@ import { formatDate, getDaysUntilDeadline } from '../utils/formatters';
 export function OpportunityDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { user, isAuthenticated, refreshUnreadCount } = useAuth();
+  const userRole = user?.role;
   const navigate = useNavigate();
 
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
@@ -40,48 +45,109 @@ export function OpportunityDetailPage() {
 
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [coverNote, setCoverNote] = useState('');
-  const [resumeUrl, setResumeUrl] = useState('');
-  const [formErrors, setFormErrors] = useState<{ coverNote?: string }>({});
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [formErrors, setFormErrors] = useState<{
+    coverNote?: string;
+    resumeFile?: string;
+  }>({});
   const [submitting, setSubmitting] = useState(false);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  const loadData = useCallback(async () => {
-    if (!id) return;
+  const fetchOpportunityData = useCallback(async () => {
+    if (!id) {
+      throw new Error('Opportunity not found.');
+    }
+
+    const opp = await opportunityService.getOpportunityById(id);
+
+    let saved = false;
+    let applied = false;
+
+    if (isAuthenticated && userRole === 'YOUTH') {
+      const [savedList, myApps] = await Promise.all([
+        opportunityService.getSavedOpportunities(),
+        applicationService.getMyApplications(),
+      ]);
+
+      saved = savedList.some((item) => item.opportunityId === id);
+      applied = myApps.some(
+        (application) =>
+          application.opportunityId === id &&
+          application.status !== 'WITHDRAWN'
+      );
+    }
+
+    return {
+      opportunity: opp,
+      isSaved: saved,
+      hasApplied: applied,
+    };
+  }, [id, isAuthenticated, userRole]);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const opp = await opportunityService.getOpportunityById(id);
-      setOpportunity(opp);
 
-      if (isAuthenticated && user?.role === 'YOUTH') {
-        const [savedList, myApps] = await Promise.all([
-          opportunityService.getSavedOpportunities(),
-          applicationService.getMyApplications(),
-        ]);
-        setIsSaved(savedList.some((s) => s.opportunityId === id));
-        setHasApplied(
-          myApps.some((a) => a.opportunityId === id && a.status !== 'WITHDRAWN')
-        );
-      }
+    try {
+      const data = await fetchOpportunityData();
+
+      setOpportunity(data.opportunity);
+      setIsSaved(data.isSaved);
+      setHasApplied(data.hasApplied);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to load opportunity details.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load opportunity details.'
       );
     } finally {
       setLoading(false);
     }
-  }, [id, isAuthenticated, user?.role]);
+  }, [fetchOpportunityData]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+
+    fetchOpportunityData()
+      .then((data) => {
+        if (!active) return;
+
+        setOpportunity(data.opportunity);
+        setIsSaved(data.isSaved);
+        setHasApplied(data.hasApplied);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load opportunity details.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchOpportunityData]);
+
 
   const handleToggleSave = async () => {
     if (!opportunity) return;
+
     if (!isAuthenticated) {
-      navigate('/login', { state: { from: `/opportunities/${opportunity.id}` } });
+      navigate('/login', {
+        state: { from: `/opportunities/${opportunity.id}` },
+      });
       return;
     }
 
@@ -89,38 +155,71 @@ export function OpportunityDetailPage() {
       if (isSaved) {
         await opportunityService.removeSavedOpportunity(opportunity.id);
         setIsSaved(false);
-        setToast({ type: 'success', message: 'Removed from saved opportunities.' });
+        setToast({
+          type: 'success',
+          message: 'Removed from saved opportunities.',
+        });
       } else {
         await opportunityService.saveOpportunity(opportunity.id);
         setIsSaved(true);
-        setToast({ type: 'success', message: 'Saved to your opportunities list.' });
+        setToast({
+          type: 'success',
+          message: 'Saved to your opportunities list.',
+        });
       }
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Could not update saved status.',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Could not update saved status.',
       });
     }
   };
 
   const handleOpenApply = () => {
     if (!isAuthenticated) {
-      navigate('/login', { state: { from: `/opportunities/${id}` } });
+      navigate('/login', {
+        state: { from: `/opportunities/${id}` },
+      });
       return;
     }
+
     setApplyModalOpen(true);
   };
 
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!opportunity) return;
 
+    const errors: {
+      coverNote?: string;
+      resumeFile?: string;
+    } = {};
+
     if (!coverNote.trim() || coverNote.trim().length < 20) {
-      setFormErrors({
-        coverNote: 'Please write at least 20 characters explaining your interest and fit.',
-      });
+      errors.coverNote =
+        'Please write at least 20 characters explaining your interest and fit.';
+    }
+
+    if (!resumeFile) {
+      errors.resumeFile = 'Please upload your CV in PDF format.';
+    } else if (
+      resumeFile.type !== 'application/pdf' ||
+      !resumeFile.name.toLowerCase().endsWith('.pdf')
+    ) {
+      errors.resumeFile = 'Only PDF files are accepted.';
+    } else if (resumeFile.size > 5 * 1024 * 1024) {
+      errors.resumeFile = 'Your CV must not exceed 5 MB.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
       return;
     }
+
     setFormErrors({});
     setSubmitting(true);
 
@@ -128,21 +227,28 @@ export function OpportunityDetailPage() {
       await applicationService.submitApplication({
         opportunityId: opportunity.id,
         coverNote: coverNote.trim(),
-        resumeUrl: resumeUrl.trim() || undefined,
+        resumeFile: resumeFile!,
       });
+
       setHasApplied(true);
       setApplyModalOpen(false);
       setCoverNote('');
-      setResumeUrl('');
+      setResumeFile(null);
+
       await refreshUnreadCount();
+
       setToast({
         type: 'success',
-        message: 'Application submitted successfully! You can track its status under Applications.',
+        message:
+          'Application submitted successfully! You can track its status under Applications.',
       });
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to submit application.',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Failed to submit application.',
       });
     } finally {
       setSubmitting(false);
@@ -162,7 +268,7 @@ export function OpportunityDetailPage() {
       <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <ErrorState
           message={error || 'Opportunity not found.'}
-          onRetry={loadData}
+          onRetry={handleRetry}
         />
       </div>
     );
@@ -191,7 +297,6 @@ export function OpportunityDetailPage() {
         />
       )}
 
-      {/* Verification notice banner */}
       {!isVerified ? (
         <div
           role="note"
@@ -202,14 +307,16 @@ export function OpportunityDetailPage() {
             aria-hidden="true"
           />
           <div>
-            <p className="font-semibold">Unverified / Pending Review Listing</p>
+            <p className="font-semibold">
+              Unverified / Pending Review Listing
+            </p>
             <p className="mt-0.5 text-amber-800">
               This opportunity is currently{' '}
               <span className="font-semibold">
                 {opportunity.status.replace(/_/g, ' ')}
               </span>{' '}
-              and has not yet been verified by PwaniPath administrators. Exercise
-              caution and never pay any fee to apply.
+              and has not yet been verified by PwaniPath administrators.
+              Exercise caution and never pay any fee to apply.
             </p>
           </div>
         </div>
@@ -220,8 +327,8 @@ export function OpportunityDetailPage() {
             aria-hidden="true"
           />
           <p>
-            <span className="font-semibold">Verified Opportunity:</span> Reviewed and
-            approved by PwaniPath Kilifi County administrators.
+            <span className="font-semibold">Verified Opportunity:</span>{' '}
+            Reviewed and approved by PwaniPath Kilifi County administrators.
           </p>
         </div>
       )}
@@ -231,36 +338,54 @@ export function OpportunityDetailPage() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <OpportunityTypeBadge type={opportunity.type} />
-              <VerificationBadge verified={isVerified} status={opportunity.status} />
+              <VerificationBadge
+                verified={isVerified}
+                status={opportunity.status}
+              />
             </div>
+
             <h1 className="text-2xl font-extrabold text-slate-900 sm:text-3xl">
               {opportunity.title}
             </h1>
+
             <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
-                <Building2 className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <Building2
+                  className="h-4 w-4 text-slate-400"
+                  aria-hidden="true"
+                />
                 {opportunity.organizationName}
               </span>
+
               <span className="inline-flex items-center gap-1.5">
-                <MapPin className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <MapPin
+                  className="h-4 w-4 text-slate-400"
+                  aria-hidden="true"
+                />
                 {opportunity.location}
               </span>
+
               <span className="inline-flex items-center gap-1.5">
-                <Calendar className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <Calendar
+                  className="h-4 w-4 text-slate-400"
+                  aria-hidden="true"
+                />
                 Deadline: {formatDate(opportunity.deadline)}
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {(!isAuthenticated || user?.role === 'YOUTH') && (
+            {(!isAuthenticated || userRole === 'YOUTH') && (
               <>
                 <Button
                   variant="outline"
                   onClick={handleToggleSave}
                   leftIcon={
                     <Bookmark
-                      className={`h-4 w-4 ${isSaved ? 'fill-teal-700 text-teal-700' : ''}`}
+                      className={`h-4 w-4 ${
+                        isSaved ? 'fill-teal-700 text-teal-700' : ''
+                      }`}
                       aria-hidden="true"
                     />
                   }
@@ -272,7 +397,12 @@ export function OpportunityDetailPage() {
                   <Link to="/applications">
                     <Button
                       variant="outline"
-                      leftIcon={<CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />}
+                      leftIcon={
+                        <CheckCircle2
+                          className="h-4 w-4 text-emerald-600"
+                          aria-hidden="true"
+                        />
+                      }
                     >
                       Applied (View Status)
                     </Button>
@@ -287,7 +417,12 @@ export function OpportunityDetailPage() {
                     <Button
                       variant="primary"
                       disabled={isExpired}
-                      rightIcon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}
+                      rightIcon={
+                        <ExternalLink
+                          className="h-4 w-4"
+                          aria-hidden="true"
+                        />
+                      }
                     >
                       Apply Externally
                     </Button>
@@ -306,48 +441,57 @@ export function OpportunityDetailPage() {
           </div>
         </div>
 
-        {/* Key Metadata Grid */}
         <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-4 border border-slate-200/80 sm:grid-cols-4">
           <div>
-            <p className="text-xs font-medium text-slate-500">Compensation / Support</p>
+            <p className="text-xs font-medium text-slate-500">
+              Compensation / Support
+            </p>
             <p className="mt-1 text-sm font-semibold text-slate-900">
               {opportunity.stipendOrSalary || 'Not specified'}
             </p>
           </div>
+
           <div>
-            <p className="text-xs font-medium text-slate-500">Application Method</p>
+            <p className="text-xs font-medium text-slate-500">
+              Application Method
+            </p>
             <p className="mt-1 text-sm font-semibold text-slate-900">
               {opportunity.applicationMethod === 'PLATFORM'
                 ? 'PwaniPath Direct'
                 : opportunity.applicationMethod === 'EMAIL'
-                ? 'Email Submission'
-                : 'External Website'}
+                  ? 'Email Submission'
+                  : 'External Website'}
             </p>
           </div>
+
           <div>
             <p className="text-xs font-medium text-slate-500">Open Slots</p>
             <p className="mt-1 text-sm font-semibold text-slate-900">
               {opportunity.slotsAvailable ?? 'Multiple'}
             </p>
           </div>
+
           <div>
             <p className="text-xs font-medium text-slate-500">Applicants</p>
             <p className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-slate-900">
-              <Users className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <Users
+                className="h-3.5 w-3.5 text-slate-400"
+                aria-hidden="true"
+              />
               {opportunity.applicantsCount}
             </p>
           </div>
         </div>
 
-        {/* Description */}
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900">About this Opportunity</h2>
+          <h2 className="text-lg font-bold text-slate-900">
+            About this Opportunity
+          </h2>
           <p className="text-sm leading-relaxed text-slate-700 whitespace-pre-line">
             {opportunity.description}
           </p>
         </section>
 
-        {/* Requirements */}
         {opportunity.requirements.length > 0 && (
           <section className="space-y-2">
             <h2 className="text-lg font-bold text-slate-900">Requirements</h2>
@@ -359,10 +503,11 @@ export function OpportunityDetailPage() {
           </section>
         )}
 
-        {/* Required Skills */}
         {opportunity.requiredSkills.length > 0 && (
           <section className="space-y-2">
-            <h2 className="text-lg font-bold text-slate-900">Required Skills</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              Required Skills
+            </h2>
             <div className="flex flex-wrap gap-2">
               {opportunity.requiredSkills.map((skill) => (
                 <span
@@ -376,7 +521,6 @@ export function OpportunityDetailPage() {
           </section>
         )}
 
-        {/* Benefits */}
         {opportunity.benefits && opportunity.benefits.length > 0 && (
           <section className="space-y-2">
             <h2 className="text-lg font-bold text-slate-900">What You Gain</h2>
@@ -388,23 +532,26 @@ export function OpportunityDetailPage() {
           </section>
         )}
 
-        {opportunity.applicationMethod === 'EMAIL' && opportunity.applicationEmail && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 flex items-center gap-2">
-            <Mail className="h-4 w-4 text-teal-700" aria-hidden="true" />
-            <span>
-              You may also send inquiries to{' '}
-              <a
-                href={`mailto:${opportunity.applicationEmail}`}
-                className="font-semibold text-teal-700 underline"
-              >
-                {opportunity.applicationEmail}
-              </a>
-            </span>
-          </div>
-        )}
+        {opportunity.applicationMethod === 'EMAIL' &&
+          opportunity.applicationEmail && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 flex items-center gap-2">
+              <Mail
+                className="h-4 w-4 text-teal-700"
+                aria-hidden="true"
+              />
+              <span>
+                You may also send inquiries to{' '}
+                <a
+                  href={`mailto:${opportunity.applicationEmail}`}
+                  className="font-semibold text-teal-700 underline"
+                >
+                  {opportunity.applicationEmail}
+                </a>
+              </span>
+            </div>
+          )}
       </article>
 
-      {/* Application Modal */}
       <Modal
         isOpen={applyModalOpen}
         onClose={() => setApplyModalOpen(false)}
@@ -412,8 +559,11 @@ export function OpportunityDetailPage() {
       >
         <form onSubmit={handleApplySubmit} noValidate className="space-y-4">
           <p className="text-sm text-slate-600">
-            Submitting to <span className="font-semibold">{opportunity.organizationName}</span>.
-            Your PwaniPath profile details will be shared with the reviewer.
+            Submitting to{' '}
+            <span className="font-semibold">
+              {opportunity.organizationName}
+            </span>
+            . Your PwaniPath profile details will be shared with the reviewer.
           </p>
 
           <Textarea
@@ -426,13 +576,63 @@ export function OpportunityDetailPage() {
             placeholder="Briefly share your relevant skills, motivation, and availability in Kilifi County..."
           />
 
-          <Input
-            label="CV / Portfolio Link (Optional)"
-            type="url"
-            value={resumeUrl}
-            onChange={(e) => setResumeUrl(e.target.value)}
-            placeholder="https://drive.google.com/... or LinkedIn URL"
-          />
+          <div className="space-y-2">
+            <label
+              htmlFor="resumeFile"
+              className="block text-sm font-semibold text-slate-700"
+            >
+              Upload Your CV <span className="text-red-600">*</span>
+            </label>
+
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+              <div className="flex items-start gap-3">
+                <FileText
+                  className="mt-1 h-6 w-6 shrink-0 text-teal-700"
+                  aria-hidden="true"
+                />
+
+                <div className="min-w-0 flex-1">
+                  <input
+                    id="resumeFile"
+                    name="resume"
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    required
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      setResumeFile(file);
+                      setFormErrors((previous) => ({
+                        ...previous,
+                        resumeFile: undefined,
+                      }));
+                    }}
+                    className="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-teal-700 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-teal-800"
+                    aria-describedby="resumeFileHelp"
+                  />
+
+                  <p
+                    id="resumeFileHelp"
+                    className="mt-2 text-xs text-slate-500"
+                  >
+                    PDF format only. Maximum file size: 5 MB.
+                  </p>
+
+                  {resumeFile && (
+                    <p className="mt-2 break-all text-sm font-medium text-slate-700">
+                      Selected: {resumeFile.name} (
+                      {(resumeFile.size / (1024 * 1024)).toFixed(2)} MB)
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {formErrors.resumeFile && (
+              <p className="text-sm text-red-600" role="alert">
+                {formErrors.resumeFile}
+              </p>
+            )}
+          </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <Button
@@ -442,7 +642,12 @@ export function OpportunityDetailPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" isLoading={submitting}>
+
+            <Button
+              type="submit"
+              variant="primary"
+              isLoading={submitting}
+            >
               Submit Application
             </Button>
           </div>

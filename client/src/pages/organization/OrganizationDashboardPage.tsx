@@ -22,42 +22,82 @@ export function OrganizationDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const fetchDashboardData = useCallback(() => {
+    return Promise.all([
+      organizationService.getMyOrganization(),
+      organizationService.getOrganizationOpportunities(),
+      organizationService.getOrganizationApplications(),
+    ]);
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const [orgData, oppList, appList] = await Promise.all([
-        organizationService.getMyOrganization(),
-        organizationService.getOrganizationOpportunities(),
-        organizationService.getOrganizationApplications(),
-      ]);
+      const [orgData, oppList, appList] = await fetchDashboardData();
       setOrg(orgData);
       setOpportunities(oppList);
       setApplications(appList);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to load organization dashboard.'
+        err instanceof Error
+          ? err.message
+          : 'Failed to load organization dashboard.'
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchDashboardData]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
 
-  if (loading) return <LoadingState message="Loading organization workspace..." />;
+    fetchDashboardData()
+      .then(([orgData, oppList, appList]) => {
+        if (!active) return;
+
+        setOrg(orgData);
+        setOpportunities(oppList);
+        setApplications(appList);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to load organization dashboard.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchDashboardData]);
+
+  if (loading) {
+    return <LoadingState message="Loading organization workspace..." />;
+  }
+
   if (error || !org) {
     return (
       <ErrorState
         message={error || 'Unable to load organization details.'}
-        onRetry={loadData}
+        onRetry={handleRetry}
       />
     );
   }
 
-  const verifiedCount = opportunities.filter((o) => o.status === 'VERIFIED').length;
+  const verifiedCount = opportunities.filter(
+    (o) => o.status === 'VERIFIED'
+  ).length;
+
   const pendingCount = opportunities.filter(
     (o) => o.status === 'SUBMITTED' || o.status === 'UNDER_REVIEW'
   ).length;
@@ -67,7 +107,9 @@ export function OrganizationDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-extrabold text-slate-900">{org.name}</h1>
+            <h1 className="text-2xl font-extrabold text-slate-900">
+              {org.name}
+            </h1>
             <VerificationBadge verified={org.isVerified} />
           </div>
           <p className="mt-1 text-sm text-slate-600">
@@ -85,11 +127,12 @@ export function OrganizationDashboardPage() {
         </Link>
       </div>
 
-      {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase">Total Listings</span>
+            <span className="text-xs font-semibold uppercase">
+              Total Listings
+            </span>
             <Briefcase className="h-4 w-4 text-teal-700" aria-hidden="true" />
           </div>
           <p className="mt-2 text-2xl font-extrabold text-slate-900">
@@ -99,8 +142,13 @@ export function OrganizationDashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase">Verified Live</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+            <span className="text-xs font-semibold uppercase">
+              Verified Live
+            </span>
+            <CheckCircle2
+              className="h-4 w-4 text-emerald-600"
+              aria-hidden="true"
+            />
           </div>
           <p className="mt-2 text-2xl font-extrabold text-slate-900">
             {verifiedCount}
@@ -109,7 +157,9 @@ export function OrganizationDashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase">Pending Review</span>
+            <span className="text-xs font-semibold uppercase">
+              Pending Review
+            </span>
             <Clock className="h-4 w-4 text-amber-600" aria-hidden="true" />
           </div>
           <p className="mt-2 text-2xl font-extrabold text-slate-900">
@@ -119,7 +169,9 @@ export function OrganizationDashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase">Applications</span>
+            <span className="text-xs font-semibold uppercase">
+              Applications
+            </span>
             <Users className="h-4 w-4 text-sky-700" aria-hidden="true" />
           </div>
           <p className="mt-2 text-2xl font-extrabold text-slate-900">
@@ -128,7 +180,6 @@ export function OrganizationDashboardPage() {
         </div>
       </div>
 
-      {/* Recent Opportunities & Applications */}
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -142,6 +193,7 @@ export function OrganizationDashboardPage() {
               Manage all
             </Link>
           </div>
+
           <ul className="divide-y divide-slate-100">
             {opportunities.slice(0, 4).map((opp) => (
               <li
@@ -178,6 +230,7 @@ export function OrganizationDashboardPage() {
               Review all
             </Link>
           </div>
+
           {applications.length === 0 ? (
             <p className="text-sm text-slate-500 py-4">
               No applications received yet.

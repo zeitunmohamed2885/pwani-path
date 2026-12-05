@@ -1,9 +1,17 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
 import { adminService } from '../../services/adminService';
-import type { AdminStatistics, Opportunity, OpportunityType } from '../../types';
-import { OPPORTUNITY_TYPES, OPPORTUNITY_TYPE_LABELS } from '../../utils/constants';
+import type {
+  AdminStatistics,
+  Opportunity,
+  OpportunityType,
+} from '../../types';
+import {
+  OPPORTUNITY_TYPES,
+  OPPORTUNITY_TYPE_LABELS,
+} from '../../utils/constants';
 
 export function AdminReportsPage() {
   const [stats, setStats] = useState<AdminStatistics | null>(null);
@@ -11,30 +19,70 @@ export function AdminReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [s, opps] = await Promise.all([
-        adminService.getStatistics(),
-        adminService.getAllOpportunities(),
-      ]);
-      setStats(s);
-      setOpportunities(opps);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load reports.');
-    } finally {
-      setLoading(false);
-    }
+  const fetchReports = useCallback(() => {
+    return Promise.all([
+      adminService.getStatistics(),
+      adminService.getAllOpportunities(),
+    ]);
   }, []);
 
   useEffect(() => {
-    void loadReports();
-  }, [loadReports]);
+    let active = true;
 
-  if (loading) return <LoadingState message="Generating reports..." />;
+    fetchReports()
+      .then(([statistics, items]) => {
+        if (active) {
+          setStats(statistics);
+          setOpportunities(items);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to load reports.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchReports]);
+
+  const handleRetry = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const [statistics, items] = await fetchReports();
+      setStats(statistics);
+      setOpportunities(items);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to load reports.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [fetchReports]);
+
+  if (loading) {
+    return <LoadingState message="Generating reports..." />;
+  }
+
   if (error || !stats) {
-    return <ErrorState message={error || 'Reports unavailable.'} onRetry={loadReports} />;
+    return (
+      <ErrorState
+        message={error || 'Reports unavailable.'}
+        onRetry={handleRetry}
+      />
+    );
   }
 
   const byCategory = OPPORTUNITY_TYPES.map((type: OpportunityType) => ({
@@ -64,6 +112,7 @@ export function AdminReportsPage() {
             {stats.totalYouth}
           </p>
         </div>
+
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs font-semibold uppercase text-slate-500">
             Active Mentors
@@ -72,6 +121,7 @@ export function AdminReportsPage() {
             {stats.totalMentors}
           </p>
         </div>
+
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs font-semibold uppercase text-slate-500">
             Accepted Applications
@@ -82,24 +132,29 @@ export function AdminReportsPage() {
         </div>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="text-base font-bold text-slate-900">
           Opportunities by Category
         </h2>
+
         <div className="space-y-3">
           {byCategory.map((row) => {
             const pct =
               opportunities.length > 0
                 ? Math.round((row.count / opportunities.length) * 100)
                 : 0;
+
             return (
               <div key={row.type} className="space-y-1">
                 <div className="flex justify-between text-sm">
-                  <span className="font-medium text-slate-700">{row.label}</span>
+                  <span className="font-medium text-slate-700">
+                    {row.label}
+                  </span>
                   <span className="font-semibold text-slate-900">
                     {row.count} ({pct}%)
                   </span>
                 </div>
+
                 <div className="h-2 w-full rounded-full bg-slate-100">
                   <div
                     className="h-full rounded-full bg-teal-600"

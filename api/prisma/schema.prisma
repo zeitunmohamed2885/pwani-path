@@ -206,15 +206,17 @@ model Opportunity {
 // ------------------------------------------------------
 
 model Application {
-  id            String            @id @default(cuid())
-  opportunityId String
-  applicantId   String
-  coverNote     String            @db.Text
-  resumeUrl     String?
-  status        ApplicationStatus @default(SUBMITTED)
-  reviewerNotes String?           @db.Text
-  submittedAt   DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  id             String            @id @default(cuid())
+  opportunityId  String
+  applicantId    String
+  coverNote      String            @db.Text
+  resumeUrl      String?
+  resumeFileKey  String?
+  resumeFileName String?
+  status         ApplicationStatus @default(SUBMITTED)
+  reviewerNotes  String?           @db.Text
+  submittedAt    DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
 
   opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
   applicant   User        @relation(fields: [applicantId], references: [id], onDelete: Cascade)

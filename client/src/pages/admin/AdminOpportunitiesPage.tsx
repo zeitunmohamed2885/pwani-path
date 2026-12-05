@@ -20,19 +20,25 @@ export function AdminOpportunitiesPage() {
   const [tab, setTab] = useState<FilterTab>('PENDING');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const [rejectTarget, setRejectTarget] = useState<Opportunity | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState('');
 
-  const loadOpportunities = useCallback(async () => {
+  const fetchOpportunities = useCallback(() => {
+    return adminService.getAllOpportunities();
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const items = await adminService.getAllOpportunities();
+      const items = await fetchOpportunities();
       setOpportunities(items);
     } catch (err) {
       setError(
@@ -41,11 +47,34 @@ export function AdminOpportunitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchOpportunities]);
 
   useEffect(() => {
-    void loadOpportunities();
-  }, [loadOpportunities]);
+    let active = true;
+
+    fetchOpportunities()
+      .then((items) => {
+        if (active) {
+          setOpportunities(items);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error ? err.message : 'Unable to load opportunities.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchOpportunities]);
 
   const handleVerify = async (id: string) => {
     try {
@@ -65,15 +94,18 @@ export function AdminOpportunitiesPage() {
 
   const handleRejectSubmit = async () => {
     if (!rejectTarget) return;
+
     if (!rejectReason.trim()) {
       setRejectError('Please provide a reason for rejection.');
       return;
     }
+
     try {
       const updated = await adminService.rejectOpportunity(
         rejectTarget.id,
         rejectReason.trim()
       );
+
       setOpportunities((prev) =>
         prev.map((o) => (o.id === rejectTarget.id ? updated : o))
       );
@@ -134,7 +166,6 @@ export function AdminOpportunitiesPage() {
         </p>
       </div>
 
-      {/* Verification Workflow Banner */}
       <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs sm:text-sm text-teal-900 flex flex-wrap items-center gap-2">
         <span className="font-bold">Verification Workflow:</span>
         <span className="rounded bg-white px-2 py-0.5 font-medium border border-teal-200">
@@ -162,7 +193,6 @@ export function AdminOpportunitiesPage() {
         />
       )}
 
-      {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {(
           [
@@ -191,7 +221,7 @@ export function AdminOpportunitiesPage() {
       {loading ? (
         <LoadingState message="Loading opportunities..." />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadOpportunities} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : filtered.length === 0 ? (
         <EmptyState
           title="No opportunities in this queue"
@@ -229,6 +259,7 @@ export function AdminOpportunitiesPage() {
                       Details
                     </Button>
                   </Link>
+
                   {opp.status !== 'VERIFIED' && opp.status !== 'ARCHIVED' && (
                     <Button
                       variant="primary"
@@ -241,6 +272,7 @@ export function AdminOpportunitiesPage() {
                       Verify
                     </Button>
                   )}
+
                   {opp.status !== 'REJECTED' && opp.status !== 'ARCHIVED' && (
                     <Button
                       variant="danger"
@@ -251,6 +283,7 @@ export function AdminOpportunitiesPage() {
                       Reject
                     </Button>
                   )}
+
                   {opp.status !== 'ARCHIVED' && (
                     <Button
                       variant="ghost"
@@ -294,6 +327,7 @@ export function AdminOpportunitiesPage() {
             </span>
             . This helps the organization correct and resubmit.
           </p>
+
           <Textarea
             label="Rejection Reason"
             required
@@ -303,6 +337,7 @@ export function AdminOpportunitiesPage() {
             error={rejectError}
             placeholder="e.g. Missing official organization contact details or unclear eligibility criteria."
           />
+
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setRejectTarget(null)}>
               Cancel

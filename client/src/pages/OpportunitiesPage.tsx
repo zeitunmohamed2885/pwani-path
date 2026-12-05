@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/Button';
@@ -5,10 +6,13 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/LoadingState';
 import { OpportunityCard } from '../components/OpportunityCard';
-import { OpportunityFilters, type OpportunityFilterState } from '../components/OpportunityFilters';
+import {
+  OpportunityFilters,
+  type OpportunityFilterState,
+} from '../components/OpportunityFilters';
 import { Pagination } from '../components/Pagination';
 import { ToastBanner } from '../components/ToastBanner';
-import { useAuth } from '../features/auth/AuthContext';
+import { useAuth } from '../features/auth/useAuth';
 import { opportunityService } from '../services/opportunityService';
 import type { Opportunity, OpportunityType } from '../types';
 
@@ -18,6 +22,7 @@ export function OpportunitiesPage() {
   const [searchParams] = useSearchParams();
 
   const initialType = (searchParams.get('type') as OpportunityType) || '';
+
   const [filters, setFilters] = useState<OpportunityFilterState>({
     search: '',
     type: initialType,
@@ -32,22 +37,28 @@ export function OpportunitiesPage() {
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
-    null
-  );
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  const loadOpportunities = useCallback(async () => {
+  const fetchOpportunities = useCallback(async () => {
+    return opportunityService.getOpportunities({
+      search: filters.search,
+      type: filters.type,
+      location: filters.location,
+      verifiedOnly: filters.verifiedOnly,
+      page,
+      limit: 6,
+    });
+  }, [filters, page]);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const res = await opportunityService.getOpportunities({
-        search: filters.search,
-        type: filters.type,
-        location: filters.location,
-        verifiedOnly: filters.verifiedOnly,
-        page,
-        limit: 6,
-      });
+      const res = await fetchOpportunities();
       setOpportunities(res.items);
       setTotal(res.total);
       setTotalPages(res.totalPages);
@@ -58,28 +69,68 @@ export function OpportunitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, page]);
+  }, [fetchOpportunities]);
 
   useEffect(() => {
-    void loadOpportunities();
-  }, [loadOpportunities]);
+    let active = true;
+
+    fetchOpportunities()
+      .then((res) => {
+        if (!active) return;
+
+        setOpportunities(res.items);
+        setTotal(res.total);
+        setTotalPages(res.totalPages);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        setError(
+          err instanceof Error ? err.message : 'Failed to load opportunities.'
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchOpportunities]);
 
   useEffect(() => {
     if (!isAuthenticated || user?.role !== 'YOUTH') return;
+
+    let active = true;
+
     opportunityService
       .getSavedOpportunities()
-      .then((saved) => setSavedIds(new Set(saved.map((s) => s.opportunityId))))
+      .then((saved) => {
+        if (active) {
+          setSavedIds(new Set(saved.map((s) => s.opportunityId)));
+        }
+      })
       .catch(() => {
-        // Non-blocking
+        // Loading saved opportunities is non-blocking.
       });
+
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, user?.role]);
 
   const handleFilterChange = (next: OpportunityFilterState) => {
+    setLoading(true);
+    setError(null);
     setFilters(next);
     setPage(1);
   };
 
   const handleReset = () => {
+    setLoading(true);
+    setError(null);
     setFilters({
       search: '',
       type: '',
@@ -87,6 +138,12 @@ export function OpportunitiesPage() {
       verifiedOnly: true,
     });
     setPage(1);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    setLoading(true);
+    setError(null);
+    setPage(nextPage);
   };
 
   const handleToggleSave = async (opportunityId: string) => {
@@ -103,36 +160,50 @@ export function OpportunitiesPage() {
           next.delete(opportunityId);
           return next;
         });
-        setToast({ type: 'success', message: 'Removed from saved opportunities.' });
+        setToast({
+          type: 'success',
+          message: 'Removed from saved opportunities.',
+        });
       } else {
         await opportunityService.saveOpportunity(opportunityId);
         setSavedIds((prev) => new Set(prev).add(opportunityId));
-        setToast({ type: 'success', message: 'Opportunity saved to your list.' });
+        setToast({
+          type: 'success',
+          message: 'Opportunity saved to your list.',
+        });
       }
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to update saved list.',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unable to update saved list.',
       });
     }
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 sm:text-3xl">
             Opportunity Directory
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Explore jobs, internships, apprenticeships, scholarships, and trainings
-            across Kilifi County.
+            Explore jobs, internships, apprenticeships, scholarships, and
+            trainings across Kilifi County.
           </p>
         </div>
+
         {!loading && !error && (
           <p className="text-sm font-medium text-slate-600">
-            Showing <span className="font-bold text-slate-900">{opportunities.length}</span>{' '}
-            of <span className="font-bold text-slate-900">{total}</span> listings
+            Showing{' '}
+            <span className="font-bold text-slate-900">
+              {opportunities.length}
+            </span>{' '}
+            of{' '}
+            <span className="font-bold text-slate-900">{total}</span> listings
           </p>
         )}
       </div>
@@ -152,9 +223,13 @@ export function OpportunitiesPage() {
       />
 
       {loading ? (
-        <LoadingState variant="cards" count={6} message="Loading opportunities..." />
+        <LoadingState
+          variant="cards"
+          count={6}
+          message="Loading opportunities..."
+        />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadOpportunities} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : opportunities.length === 0 ? (
         <EmptyState
           title="No matching opportunities found"
@@ -186,7 +261,7 @@ export function OpportunitiesPage() {
           <Pagination
             page={page}
             totalPages={totalPages}
-            onPageChange={setPage}
+            onPageChange={handlePageChange}
           />
         </>
       )}
