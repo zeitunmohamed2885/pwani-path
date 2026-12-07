@@ -123,12 +123,13 @@ async register(payload: RegisterPayload): Promise<User> {
   },
 
   getCurrentUser(): User | null {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as User;
-    } catch {
-      return null;
-    }
-  },
+  const raw = sessionStorage.getItem(USER_STORAGE_KEY);
+  if (!raw) return null;
+
+  try {
+    return JSON.parse(raw) as User;
+  } catch {
+    return null;
+  }
+},
 };
