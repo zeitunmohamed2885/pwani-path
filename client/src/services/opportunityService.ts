@@ -37,34 +37,37 @@ type ApiOpportunity = Omit<
   };
 };
 
-const SAVED_OPPORTUNITIES_KEY = 'pwaniPathSavedOpportunities';
-
-const getLocalSavedOpportunities = (): SavedOpportunity[] => {
-  try {
-    const saved = localStorage.getItem(SAVED_OPPORTUNITIES_KEY);
-    return saved ? JSON.parse(saved) as SavedOpportunity[] : [];
-  } catch {
-    return [];
-  }
+type ApiSavedOpportunity = {
+  id: string;
+  opportunityId: string;
+  savedAt: string;
+  opportunity: ApiOpportunity;
 };
 
-const setLocalSavedOpportunities = (saved: SavedOpportunity[]): void => {
-  localStorage.setItem(SAVED_OPPORTUNITIES_KEY, JSON.stringify(saved));
-};
+const mapOpportunity = (item: ApiOpportunity): Opportunity => ({
+  ...item,
+  organizationName: item.organization?.name ?? 'Unknown Organization',
+  organizationVerified: item.organization?.isVerified ?? false,
+  applicantsCount: 0,
+});
+
+const mapSavedOpportunity = (
+  item: ApiSavedOpportunity,
+): SavedOpportunity => ({
+  id: item.id,
+  opportunityId: item.opportunityId,
+  savedAt: item.savedAt,
+  opportunity: mapOpportunity(item.opportunity),
+});
 
 export const opportunityService = {
   async getOpportunities(
-    params: OpportunityQueryParams = {}
+    params: OpportunityQueryParams = {},
   ): Promise<PaginatedResponse<Opportunity>> {
     if (!USE_MOCK_API) {
       const response = await apiClient.get<ApiOpportunity[]>('/opportunities');
 
-      let opportunities: Opportunity[] = response.map((item) => ({
-        ...item,
-        organizationName: item.organization?.name ?? 'Unknown Organization',
-        organizationVerified: item.organization?.isVerified ?? true,
-        applicantsCount: 0,
-      }));
+      let opportunities: Opportunity[] = response.map(mapOpportunity);
 
       if (params.search?.trim()) {
         const search = params.search.trim().toLowerCase();
@@ -79,25 +82,25 @@ export const opportunityService = {
           ]
             .join(' ')
             .toLowerCase()
-            .includes(search)
+            .includes(search),
         );
       }
 
       if (params.type) {
         opportunities = opportunities.filter(
-          (opp) => opp.type === params.type
+          (opp) => opp.type === params.type,
         );
       }
 
       if (params.location) {
         opportunities = opportunities.filter(
-          (opp) => opp.location === params.location
+          (opp) => opp.location === params.location,
         );
       }
 
       if (params.status) {
         opportunities = opportunities.filter(
-          (opp) => opp.status === params.status
+          (opp) => opp.status === params.status,
         );
       }
 
@@ -123,12 +126,10 @@ export const opportunityService = {
     let filtered = mockStore.opportunities.filter((opp) => {
       if (params.status) {
         if (opp.status !== params.status) return false;
-      } else {
-        if (params.verifiedOnly) {
-          if (opp.status !== 'VERIFIED') return false;
-        } else if (!['VERIFIED', 'SUBMITTED', 'UNDER_REVIEW'].includes(opp.status)) {
-          return false;
-        }
+      } else if (params.verifiedOnly) {
+        if (opp.status !== 'VERIFIED') return false;
+      } else if (!['VERIFIED', 'SUBMITTED', 'UNDER_REVIEW'].includes(opp.status)) {
+        return false;
       }
 
       if (params.type && opp.type !== params.type) return false;
@@ -153,7 +154,7 @@ export const opportunityService = {
 
     filtered = filtered.sort(
       (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
 
     const total = filtered.length;
@@ -173,12 +174,7 @@ export const opportunityService = {
         throw new ApiClientError('Opportunity not found.', 404);
       }
 
-      return {
-        ...found,
-        organizationName: found.organization?.name ?? 'Unknown Organization',
-        organizationVerified: found.organization?.isVerified ?? true,
-        applicantsCount: 0,
-      };
+      return mapOpportunity(found);
     }
 
     const found = mockStore.opportunities.find((o) => o.id === id);
@@ -190,25 +186,22 @@ export const opportunityService = {
     return mockDelay(found);
   },
 
-  async createOpportunity(payload: CreateOpportunityPayload): Promise<Opportunity> {
+  async createOpportunity(
+    payload: CreateOpportunityPayload,
+  ): Promise<Opportunity> {
     if (!USE_MOCK_API) {
       const { status, ...createPayload } = payload;
 
       const created = await apiClient.post<ApiOpportunity>(
         '/opportunities',
-        createPayload
+        createPayload,
       );
 
       if (status === 'SUBMITTED') {
         await apiClient.post(`/opportunities/${created.id}/submit`);
       }
 
-      return {
-        ...created,
-        organizationName: created.organization?.name ?? 'Unknown Organization',
-        organizationVerified: created.organization?.isVerified ?? false,
-        applicantsCount: 0,
-      };
+      return mapOpportunity(created);
     }
 
     const user = authService.getCurrentUser();
@@ -249,26 +242,21 @@ export const opportunityService = {
 
   async updateOpportunity(
     id: string,
-    payload: Partial<CreateOpportunityPayload>
+    payload: Partial<CreateOpportunityPayload>,
   ): Promise<Opportunity> {
     if (!USE_MOCK_API) {
       const { status, ...updatePayload } = payload;
 
       const updated = await apiClient.patch<ApiOpportunity>(
         `/opportunities/${id}`,
-        updatePayload
+        updatePayload,
       );
 
       if (status === 'SUBMITTED') {
         await apiClient.post(`/opportunities/${id}/submit`);
       }
 
-      return {
-        ...updated,
-        organizationName: updated.organization?.name ?? 'Unknown Organization',
-        organizationVerified: updated.organization?.isVerified ?? false,
-        applicantsCount: 0,
-      };
+      return mapOpportunity(updated);
     }
 
     const idx = mockStore.opportunities.findIndex((o) => o.id === id);
@@ -289,7 +277,11 @@ export const opportunityService = {
 
   async getSavedOpportunities(): Promise<SavedOpportunity[]> {
     if (!USE_MOCK_API) {
-      return getLocalSavedOpportunities();
+      const response = await apiClient.get<ApiSavedOpportunity[]>(
+        '/opportunities/saved',
+      );
+
+      return response.map(mapSavedOpportunity);
     }
 
     return mockDelay(mockStore.savedOpportunities);
@@ -297,28 +289,15 @@ export const opportunityService = {
 
   async saveOpportunity(opportunityId: string): Promise<SavedOpportunity> {
     if (!USE_MOCK_API) {
-      const saved = getLocalSavedOpportunities();
-      const existing = saved.find(
-        (item) => item.opportunityId === opportunityId
+      const response = await apiClient.post<ApiSavedOpportunity>(
+        `/opportunities/${opportunityId}/save`,
       );
 
-      if (existing) return existing;
-
-      const opportunity = await this.getOpportunityById(opportunityId);
-
-      const newSaved: SavedOpportunity = {
-        id: `saved-${Date.now()}`,
-        opportunityId,
-        opportunity,
-        savedAt: new Date().toISOString(),
-      };
-
-      setLocalSavedOpportunities([newSaved, ...saved]);
-      return newSaved;
+      return mapSavedOpportunity(response);
     }
 
     const existing = mockStore.savedOpportunities.find(
-      (s) => s.opportunityId === opportunityId
+      (s) => s.opportunityId === opportunityId,
     );
 
     if (existing) return mockDelay(existing);
@@ -342,16 +321,12 @@ export const opportunityService = {
 
   async removeSavedOpportunity(opportunityId: string): Promise<void> {
     if (!USE_MOCK_API) {
-      const saved = getLocalSavedOpportunities().filter(
-        (item) => item.opportunityId !== opportunityId
-      );
-
-      setLocalSavedOpportunities(saved);
+      await apiClient.delete(`/opportunities/${opportunityId}/save`);
       return;
     }
 
     mockStore.savedOpportunities = mockStore.savedOpportunities.filter(
-      (s) => s.opportunityId !== opportunityId
+      (s) => s.opportunityId !== opportunityId,
     );
 
     await mockDelay(undefined, 150);

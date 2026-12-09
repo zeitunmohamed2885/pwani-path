@@ -39,6 +39,7 @@ export function OpportunityDetailPage() {
 
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [isSaved, setIsSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [hasApplied, setHasApplied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,19 +67,39 @@ export function OpportunityDetailPage() {
     let saved = false;
     let applied = false;
 
-    if (isAuthenticated && userRole === 'YOUTH') {
-      const [savedList, myApps] = await Promise.all([
-        opportunityService.getSavedOpportunities(),
-        applicationService.getMyApplications(),
-      ]);
+   if (isAuthenticated && userRole === 'YOUTH') {
+  const [savedResult, applicationsResult] = await Promise.allSettled([
+    opportunityService.getSavedOpportunities(),
+    applicationService.getMyApplications(),
+  ]);
 
-      saved = savedList.some((item) => item.opportunityId === id);
-      applied = myApps.some(
-        (application) =>
-          application.opportunityId === id &&
-          application.status !== 'WITHDRAWN'
-      );
-    }
+  const statusErrors: string[] = [];
+
+  if (savedResult.status === 'fulfilled') {
+    saved = savedResult.value.some(
+      (item) => item.opportunityId === id
+    );
+  } else {
+    statusErrors.push('saved opportunities');
+  }
+
+  if (applicationsResult.status === 'fulfilled') {
+    applied = applicationsResult.value.some(
+      (application) =>
+        application.opportunityId === id &&
+        application.status !== 'WITHDRAWN'
+    );
+  } else {
+    statusErrors.push('application status');
+  }
+
+  if (statusErrors.length > 0) {
+    setToast({
+      type: 'error',
+      message: `The opportunity loaded, but we couldn't retrieve your ${statusErrors.join(' and ')}. Some status information may be incomplete.`,
+    });
+  }
+}
 
     return {
       opportunity: opp,
@@ -150,6 +171,10 @@ export function OpportunityDetailPage() {
       });
       return;
     }
+     if (isSaving) return;
+
+     setIsSaving(true);
+
 
     try {
       if (isSaved) {
@@ -167,7 +192,7 @@ export function OpportunityDetailPage() {
           message: 'Saved to your opportunities list.',
         });
       }
-    } catch (err) {
+        } catch (err) {
       setToast({
         type: 'error',
         message:
@@ -175,6 +200,8 @@ export function OpportunityDetailPage() {
             ? err.message
             : 'Could not update saved status.',
       });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -380,6 +407,7 @@ export function OpportunityDetailPage() {
               <>
                 <Button
                   variant="outline"
+                  disabled={isSaving}
                   onClick={handleToggleSave}
                   leftIcon={
                     <Bookmark
@@ -390,7 +418,7 @@ export function OpportunityDetailPage() {
                     />
                   }
                 >
-                  {isSaved ? 'Saved' : 'Save'}
+                  {isSaving ? 'Updating...' : isSaved ? 'Saved' : 'Save'}
                 </Button>
 
                 {hasApplied ? (

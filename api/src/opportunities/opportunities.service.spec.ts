@@ -1,8 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { OpportunitiesService } from './opportunities.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -17,8 +14,14 @@ describe('OpportunitiesService', () => {
       create: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      findFirst: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+    },
+    savedOpportunity: {
+      findMany: vi.fn(),
+      upsert: vi.fn(),
+      deleteMany: vi.fn(),
     },
   };
 
@@ -95,9 +98,7 @@ describe('OpportunitiesService', () => {
       status: 'DRAFT',
     };
 
-    prismaMock.opportunity.create.mockResolvedValue(
-      createdOpportunity,
-    );
+    prismaMock.opportunity.create.mockResolvedValue(createdOpportunity);
 
     const result = await service.create('user-1', {
       title: 'Digital Skills Training',
@@ -123,7 +124,8 @@ describe('OpportunitiesService', () => {
       }),
     });
   });
-    it('should throw if the organization profile does not exist when updating', async () => {
+
+  it('should throw if the organization profile does not exist when updating', async () => {
     prismaMock.organization.findUnique.mockResolvedValue(null);
 
     await expect(
@@ -168,7 +170,8 @@ describe('OpportunitiesService', () => {
 
     expect(prismaMock.opportunity.update).not.toHaveBeenCalled();
   });
-    it('should successfully update its own DRAFT opportunity', async () => {
+
+  it('should successfully update its own DRAFT opportunity', async () => {
     prismaMock.organization.findUnique.mockResolvedValue({
       id: 'org-1',
       userId: 'user-1',
@@ -194,6 +197,7 @@ describe('OpportunitiesService', () => {
     });
 
     expect(result).toEqual(updatedOpportunity);
+
     expect(prismaMock.opportunity.update).toHaveBeenCalledWith({
       where: { id: 'opp-1' },
       data: {
@@ -223,12 +227,13 @@ describe('OpportunitiesService', () => {
 
     expect(prismaMock.opportunity.update).not.toHaveBeenCalled();
   });
-    it('should throw if the organization profile does not exist when deleting', async () => {
+
+  it('should throw if the organization profile does not exist when deleting', async () => {
     prismaMock.organization.findUnique.mockResolvedValue(null);
 
-    await expect(
-      service.remove('user-1', 'opportunity-1'),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.remove('user-1', 'opportunity-1')).rejects.toThrow(
+      NotFoundException,
+    );
 
     expect(prismaMock.opportunity.findUnique).not.toHaveBeenCalled();
     expect(prismaMock.opportunity.delete).not.toHaveBeenCalled();
@@ -243,9 +248,9 @@ describe('OpportunitiesService', () => {
 
     prismaMock.opportunity.findUnique.mockResolvedValue(null);
 
-    await expect(
-      service.remove('user-1', 'opportunity-1'),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.remove('user-1', 'opportunity-1')).rejects.toThrow(
+      NotFoundException,
+    );
 
     expect(prismaMock.opportunity.delete).not.toHaveBeenCalled();
   });
@@ -263,9 +268,9 @@ describe('OpportunitiesService', () => {
       status: 'DRAFT',
     });
 
-    await expect(
-      service.remove('user-1', 'opportunity-1'),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(service.remove('user-1', 'opportunity-1')).rejects.toThrow(
+      ForbiddenException,
+    );
 
     expect(prismaMock.opportunity.delete).not.toHaveBeenCalled();
   });
@@ -301,7 +306,8 @@ describe('OpportunitiesService', () => {
       where: { id: 'opportunity-1' },
     });
   });
-    it('should prevent deleting a VERIFIED opportunity', async () => {
+
+  it('should prevent deleting a VERIFIED opportunity', async () => {
     prismaMock.organization.findUnique.mockResolvedValue({
       id: 'org-1',
       userId: 'user-1',
@@ -314,9 +320,9 @@ describe('OpportunitiesService', () => {
       status: 'VERIFIED',
     });
 
-    await expect(
-      service.remove('user-1', 'opportunity-1'),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(service.remove('user-1', 'opportunity-1')).rejects.toThrow(
+      ForbiddenException,
+    );
 
     expect(prismaMock.opportunity.delete).not.toHaveBeenCalled();
   });
@@ -324,9 +330,9 @@ describe('OpportunitiesService', () => {
   it('should throw if the organization profile does not exist when retrieving opportunities', async () => {
     prismaMock.organization.findUnique.mockResolvedValue(null);
 
-    await expect(
-      service.findMyOpportunities('user-1'),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.findMyOpportunities('user-1')).rejects.toThrow(
+      NotFoundException,
+    );
 
     expect(prismaMock.opportunity.findMany).not.toHaveBeenCalled();
   });
@@ -385,4 +391,117 @@ describe('OpportunitiesService', () => {
     expect(result).toEqual([]);
   });
 
+  describe('saved opportunities', () => {
+    it('should retrieve only the authenticated youth saved opportunities', async () => {
+      const saved = [
+        {
+          id: 'saved-1',
+          userId: 'youth-1',
+          opportunityId: 'opp-1',
+          savedAt: new Date(),
+          opportunity: {
+            id: 'opp-1',
+            title: 'Digital Skills Training',
+          },
+        },
+      ];
+
+      prismaMock.savedOpportunity.findMany.mockResolvedValue(saved);
+
+      const result = await service.findSavedOpportunities('youth-1');
+
+      expect(result).toEqual(saved);
+
+      expect(prismaMock.savedOpportunity.findMany).toHaveBeenCalledWith({
+        where: { userId: 'youth-1' },
+        include: {
+          opportunity: {
+            include: {
+              organization: {
+                select: {
+                  id: true,
+                  name: true,
+                  isVerified: true,
+                  logoUrl: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { savedAt: 'desc' },
+      });
+    });
+
+    it('should save an available verified opportunity', async () => {
+      prismaMock.opportunity.findFirst.mockResolvedValue({
+        id: 'opp-1',
+        status: 'VERIFIED',
+      });
+
+      const saved = {
+        id: 'saved-1',
+        userId: 'youth-1',
+        opportunityId: 'opp-1',
+      };
+
+      prismaMock.savedOpportunity.upsert.mockResolvedValue(saved);
+
+      const result = await service.saveOpportunity('youth-1', 'opp-1');
+
+      expect(result).toEqual(saved);
+
+      expect(prismaMock.opportunity.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: 'opp-1',
+          status: 'VERIFIED',
+          deadline: { gte: expect.any(Date) },
+          organization: { isVerified: true },
+        },
+      });
+
+      expect(prismaMock.savedOpportunity.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId_opportunityId: {
+              userId: 'youth-1',
+              opportunityId: 'opp-1',
+            },
+          },
+          create: {
+            userId: 'youth-1',
+            opportunityId: 'opp-1',
+          },
+        }),
+      );
+    });
+
+    it('should reject saving an unavailable opportunity', async () => {
+      prismaMock.opportunity.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.saveOpportunity('youth-1', 'opp-unavailable'),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(prismaMock.savedOpportunity.upsert).not.toHaveBeenCalled();
+    });
+
+    it('should remove only the authenticated youth saved record', async () => {
+      prismaMock.savedOpportunity.deleteMany.mockResolvedValue({
+        count: 1,
+      });
+
+      const result = await service.removeSavedOpportunity('youth-1', 'opp-1');
+
+      expect(result).toEqual({
+        message: 'Opportunity removed from saved list',
+      });
+
+      expect(prismaMock.savedOpportunity.deleteMany).toHaveBeenCalledWith({
+        where: {
+          userId: 'youth-1',
+          opportunityId: 'opp-1',
+        },
+      });
+    });
+  });
 });

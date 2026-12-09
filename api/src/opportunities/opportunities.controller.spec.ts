@@ -1,4 +1,3 @@
-
 import { Test, TestingModule } from '@nestjs/testing';
 import { OpportunitiesController } from './opportunities.controller.js';
 import { OpportunitiesService } from './opportunities.service.js';
@@ -11,6 +10,9 @@ describe('OpportunitiesController', () => {
     update: vi.fn(),
     remove: vi.fn(),
     findMyOpportunities: vi.fn(),
+    findSavedOpportunities: vi.fn(),
+    saveOpportunity: vi.fn(),
+    removeSavedOpportunity: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -26,9 +28,7 @@ describe('OpportunitiesController', () => {
       ],
     }).compile();
 
-    controller = module.get<OpportunitiesController>(
-      OpportunitiesController,
-    );
+    controller = module.get<OpportunitiesController>(OpportunitiesController);
   });
 
   it('should retrieve opportunities using the authenticated user id', async () => {
@@ -57,9 +57,9 @@ describe('OpportunitiesController', () => {
 
     expect(result).toEqual(expectedResult);
 
-    expect(
-      opportunitiesServiceMock.findMyOpportunities,
-    ).toHaveBeenCalledWith('user-1');
+    expect(opportunitiesServiceMock.findMyOpportunities).toHaveBeenCalledWith(
+      'user-1',
+    );
   });
 
   it('should create an opportunity using the authenticated user id', async () => {
@@ -96,10 +96,7 @@ describe('OpportunitiesController', () => {
     const result = await controller.create(request, dto);
 
     expect(result).toEqual(expectedResult);
-    expect(opportunitiesServiceMock.create).toHaveBeenCalledWith(
-      'user-1',
-      dto,
-    );
+    expect(opportunitiesServiceMock.create).toHaveBeenCalledWith('user-1', dto);
   });
 
   it('should update an opportunity using the authenticated user id', async () => {
@@ -159,5 +156,59 @@ describe('OpportunitiesController', () => {
       'user-1',
       'opp-1',
     );
+  });
+  it('should retrieve saved opportunities using the authenticated user id', async () => {
+    const expectedResult = [{ id: 'saved-1', opportunityId: 'opp-1' }];
+    opportunitiesServiceMock.findSavedOpportunities.mockResolvedValue(
+      expectedResult,
+    );
+
+    const request = {
+      user: { id: 'youth-1', email: 'youth@example.com', role: 'YOUTH' },
+    } as any;
+
+    const result = await controller.findSavedOpportunities(request);
+
+    expect(result).toEqual(expectedResult);
+    expect(
+      opportunitiesServiceMock.findSavedOpportunities,
+    ).toHaveBeenCalledWith('youth-1');
+  });
+
+  it('should save an opportunity using the authenticated user id', async () => {
+    const expectedResult = { id: 'saved-1', opportunityId: 'opp-1' };
+    opportunitiesServiceMock.saveOpportunity.mockResolvedValue(expectedResult);
+
+    const request = {
+      user: { id: 'youth-1', email: 'youth@example.com', role: 'YOUTH' },
+    } as any;
+
+    const result = await controller.saveOpportunity(request, 'opp-1');
+
+    expect(result).toEqual(expectedResult);
+    expect(opportunitiesServiceMock.saveOpportunity).toHaveBeenCalledWith(
+      'youth-1',
+      'opp-1',
+    );
+  });
+
+  it('should remove a saved opportunity using the authenticated user id', async () => {
+    const expectedResult = {
+      message: 'Opportunity removed from saved list',
+    };
+    opportunitiesServiceMock.removeSavedOpportunity.mockResolvedValue(
+      expectedResult,
+    );
+
+    const request = {
+      user: { id: 'youth-1', email: 'youth@example.com', role: 'YOUTH' },
+    } as any;
+
+    const result = await controller.removeSavedOpportunity(request, 'opp-1');
+
+    expect(result).toEqual(expectedResult);
+    expect(
+      opportunitiesServiceMock.removeSavedOpportunity,
+    ).toHaveBeenCalledWith('youth-1', 'opp-1');
   });
 });

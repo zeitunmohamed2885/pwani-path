@@ -13,6 +13,7 @@ import { OpportunityTypeBadge, VerificationBadge } from './StatusBadge';
 interface OpportunityCardProps {
   opportunity: Opportunity;
   isSaved?: boolean;
+  isSaving?: boolean;
   onToggleSave?: (opportunityId: string) => void;
   showSaveButton?: boolean;
 }
@@ -20,6 +21,7 @@ interface OpportunityCardProps {
 export function OpportunityCard({
   opportunity,
   isSaved = false,
+  isSaving = false,
   onToggleSave,
   showSaveButton = true,
 }: OpportunityCardProps) {
@@ -40,16 +42,23 @@ export function OpportunityCard({
           </div>
           {showSaveButton && onToggleSave && (
             <button
-              type="button"
-              onClick={() => onToggleSave(opportunity.id)}
-              aria-label={isSaved ? 'Remove from saved opportunities' : 'Save opportunity'}
-              aria-pressed={isSaved}
-              className={`rounded-lg p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                isSaved
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
-              }`}
-            >
+               type="button"
+              disabled={isSaving}
+               onClick={() => onToggleSave(opportunity.id)}
+                 aria-label={
+                 isSaving
+                   ? 'Updating saved status'
+                    : isSaved
+                    ? 'Remove from saved opportunities'
+                    : 'Save opportunity'
+                  }
+                     aria-pressed={isSaved}
+                     className={`rounded-lg p-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                       isSaved
+                        ? 'bg-teal-50 text-teal-700'
+                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                    }`}
+                       >
               <Bookmark
                 className={`h-4 w-4 ${isSaved ? 'fill-teal-700' : ''}`}
                 aria-hidden="true"

@@ -35,6 +35,57 @@ export function OpportunitiesPage() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
+  const handleToggleSave = async (opportunityId: string) => {
+  if (!isAuthenticated) {
+    navigate('/login', { state: { from: '/opportunities' } });
+    return;
+  }
+
+  if (savingIds.has(opportunityId)) return;
+
+  setSavingIds((prev) => new Set(prev).add(opportunityId));
+
+  try {
+    if (savedIds.has(opportunityId)) {
+      await opportunityService.removeSavedOpportunity(opportunityId);
+
+      setSavedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(opportunityId);
+        return next;
+      });
+
+      setToast({
+        type: 'success',
+        message: 'Removed from saved opportunities.',
+      });
+    } else {
+      await opportunityService.saveOpportunity(opportunityId);
+
+      setSavedIds((prev) => new Set(prev).add(opportunityId));
+
+      setToast({
+        type: 'success',
+        message: 'Opportunity saved to your list.',
+      });
+    }
+  } catch (err) {
+    setToast({
+      type: 'error',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Unable to update saved list.',
+    });
+  } finally {
+    setSavingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(opportunityId);
+      return next;
+    });
+  }
+};
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{
@@ -101,25 +152,40 @@ export function OpportunitiesPage() {
   }, [fetchOpportunities]);
 
   useEffect(() => {
-    if (!isAuthenticated || user?.role !== 'YOUTH') return;
+  let active = true;
 
-    let active = true;
+  setSavedIds(new Set());
 
-    opportunityService
-      .getSavedOpportunities()
-      .then((saved) => {
-        if (active) {
-          setSavedIds(new Set(saved.map((s) => s.opportunityId)));
-        }
-      })
-      .catch(() => {
-        // Loading saved opportunities is non-blocking.
-      });
-
+  if (!isAuthenticated || user?.role !== 'YOUTH') {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, user?.role]);
+  }
+
+  opportunityService
+    .getSavedOpportunities()
+    .then((saved) => {
+      if (active) {
+        setSavedIds(new Set(saved.map((item) => item.opportunityId)));
+      }
+    })
+    .catch((err: unknown) => {
+  if (!active) return;
+
+  setSavedIds(new Set());
+  setToast({
+    type: 'error',
+    message:
+      err instanceof Error
+        ? `Could not load saved opportunities: ${err.message}`
+        : 'Could not load saved opportunities. Your bookmark status may be incomplete.',
+  });
+});
+
+  return () => {
+    active = false;
+  };
+}, [isAuthenticated, user?.id, user?.role]);
 
   const handleFilterChange = (next: OpportunityFilterState) => {
     setLoading(true);
@@ -144,43 +210,6 @@ export function OpportunitiesPage() {
     setLoading(true);
     setError(null);
     setPage(nextPage);
-  };
-
-  const handleToggleSave = async (opportunityId: string) => {
-    if (!isAuthenticated) {
-      navigate('/login', { state: { from: '/opportunities' } });
-      return;
-    }
-
-    try {
-      if (savedIds.has(opportunityId)) {
-        await opportunityService.removeSavedOpportunity(opportunityId);
-        setSavedIds((prev) => {
-          const next = new Set(prev);
-          next.delete(opportunityId);
-          return next;
-        });
-        setToast({
-          type: 'success',
-          message: 'Removed from saved opportunities.',
-        });
-      } else {
-        await opportunityService.saveOpportunity(opportunityId);
-        setSavedIds((prev) => new Set(prev).add(opportunityId));
-        setToast({
-          type: 'success',
-          message: 'Opportunity saved to your list.',
-        });
-      }
-    } catch (err) {
-      setToast({
-        type: 'error',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Unable to update saved list.',
-      });
-    }
   };
 
   return (
@@ -248,6 +277,7 @@ export function OpportunitiesPage() {
                 key={opp.id}
                 opportunity={opp}
                 isSaved={savedIds.has(opp.id)}
+                isSaving={savingIds.has(opp.id)}
                 onToggleSave={
                   !isAuthenticated || user?.role === 'YOUTH'
                     ? handleToggleSave

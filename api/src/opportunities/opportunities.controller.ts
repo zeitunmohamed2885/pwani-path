@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -29,9 +28,7 @@ interface AuthenticatedRequest extends Request {
 
 @Controller('opportunities')
 export class OpportunitiesController {
-  constructor(
-    private readonly opportunitiesService: OpportunitiesService,
-  ) {}
+  constructor(private readonly opportunitiesService: OpportunitiesService) {}
 
   @Get()
   findPublicOpportunities() {
@@ -55,10 +52,7 @@ export class OpportunitiesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Patch('admin/:id/review')
-  review(
-    @Param('id') id: string,
-    @Body() dto: ReviewOpportunityDto,
-  ) {
+  review(@Param('id') id: string, @Body() dto: ReviewOpportunityDto) {
     return this.opportunitiesService.review(
       id,
       dto.approved,
@@ -69,20 +63,14 @@ export class OpportunitiesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ORGANIZATION')
   @Post()
-  create(
-    @Req() req: AuthenticatedRequest,
-    @Body() dto: CreateOpportunityDto,
-  ) {
+  create(@Req() req: AuthenticatedRequest, @Body() dto: CreateOpportunityDto) {
     return this.opportunitiesService.create(req.user.id, dto);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ORGANIZATION')
   @Post(':id/submit')
-  submit(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
+  submit(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.opportunitiesService.submit(req.user.id, id);
   }
 
@@ -100,10 +88,30 @@ export class OpportunitiesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ORGANIZATION')
   @Delete(':id')
-  remove(
+  remove(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.opportunitiesService.remove(req.user.id, id);
+  }
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('YOUTH')
+  @Get('saved')
+  findSavedOpportunities(@Req() req: AuthenticatedRequest) {
+    return this.opportunitiesService.findSavedOpportunities(req.user.id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('YOUTH')
+  @Post(':id/save')
+  saveOpportunity(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.opportunitiesService.saveOpportunity(req.user.id, id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('YOUTH')
+  @Delete(':id/save')
+  removeSavedOpportunity(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
   ) {
-    return this.opportunitiesService.remove(req.user.id, id);
+    return this.opportunitiesService.removeSavedOpportunity(req.user.id, id);
   }
 }

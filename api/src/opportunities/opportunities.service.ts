@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ForbiddenException,
@@ -92,10 +91,7 @@ export class OpportunitiesService {
       );
     }
 
-    if (
-      opportunity.status !== 'DRAFT' &&
-      opportunity.status !== 'REJECTED'
-    ) {
+    if (opportunity.status !== 'DRAFT' && opportunity.status !== 'REJECTED') {
       throw new ForbiddenException(
         'Only draft or rejected opportunities can be updated',
       );
@@ -145,10 +141,7 @@ export class OpportunitiesService {
       );
     }
 
-    if (
-      opportunity.status !== 'DRAFT' &&
-      opportunity.status !== 'REJECTED'
-    ) {
+    if (opportunity.status !== 'DRAFT' && opportunity.status !== 'REJECTED') {
       throw new ForbiddenException(
         'Only draft or rejected opportunities can be deleted',
       );
@@ -188,10 +181,7 @@ export class OpportunitiesService {
       );
     }
 
-    if (
-      opportunity.status !== 'DRAFT' &&
-      opportunity.status !== 'REJECTED'
-    ) {
+    if (opportunity.status !== 'DRAFT' && opportunity.status !== 'REJECTED') {
       throw new ForbiddenException(
         'Only draft or rejected opportunities can be submitted',
       );
@@ -246,9 +236,7 @@ export class OpportunitiesService {
     }
 
     if (!approved && !rejectionReason?.trim()) {
-      throw new BadRequestException(
-        'A rejection reason is required',
-      );
+      throw new BadRequestException('A rejection reason is required');
     }
 
     return this.prisma.opportunity.update({
@@ -280,5 +268,79 @@ export class OpportunitiesService {
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+  async findSavedOpportunities(userId: string) {
+    return this.prisma.savedOpportunity.findMany({
+      where: { userId },
+      include: {
+        opportunity: {
+          include: {
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                isVerified: true,
+                logoUrl: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { savedAt: 'desc' },
+    });
+  }
+
+  async saveOpportunity(userId: string, opportunityId: string) {
+    const opportunity = await this.prisma.opportunity.findFirst({
+      where: {
+        id: opportunityId,
+        status: 'VERIFIED',
+        deadline: { gte: new Date() },
+        organization: { isVerified: true },
+      },
+    });
+
+    if (!opportunity) {
+      throw new NotFoundException('Available opportunity not found');
+    }
+
+    return this.prisma.savedOpportunity.upsert({
+      where: {
+        userId_opportunityId: {
+          userId,
+          opportunityId,
+        },
+      },
+      update: {},
+      create: {
+        userId,
+        opportunityId,
+      },
+      include: {
+        opportunity: {
+          include: {
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                isVerified: true,
+                logoUrl: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async removeSavedOpportunity(userId: string, opportunityId: string) {
+    await this.prisma.savedOpportunity.deleteMany({
+      where: {
+        userId,
+        opportunityId,
+      },
+    });
+
+    return { message: 'Opportunity removed from saved list' };
   }
 }

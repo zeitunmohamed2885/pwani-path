@@ -16,6 +16,7 @@ import { formatDate } from '../../utils/formatters';
 
 export function SavedOpportunitiesPage() {
   const [saved, setSaved] = useState<SavedOpportunity[]>([]);
+  const [removingIds, setRemovingIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{
@@ -75,6 +76,10 @@ export function SavedOpportunitiesPage() {
   }, [fetchSaved]);
 
   const handleRemove = async (opportunityId: string) => {
+    if (removingIds.has(opportunityId)) return;
+
+    setRemovingIds((prev) => new Set(prev).add(opportunityId));
+
     try {
       await opportunityService.removeSavedOpportunity(opportunityId);
 
@@ -86,11 +91,17 @@ export function SavedOpportunitiesPage() {
         type: 'success',
         message: 'Removed from saved opportunities.',
       });
-    } catch (err) {
+       } catch (err) {
       setToast({
         type: 'error',
         message:
           err instanceof Error ? err.message : 'Failed to remove item.',
+      });
+    } finally {
+      setRemovingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(opportunityId);
+        return next;
       });
     }
   };
@@ -182,6 +193,7 @@ export function SavedOpportunitiesPage() {
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={removingIds.has(opportunity.id)}
                   onClick={() => handleRemove(opportunity.id)}
                   aria-label={`Remove ${opportunity.title} from saved`}
                   className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
@@ -189,7 +201,7 @@ export function SavedOpportunitiesPage() {
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   }
                 >
-                  Remove
+                  {removingIds.has(opportunity.id) ? 'Removing...' : 'Remove'}
                 </Button>
               </div>
             </article>

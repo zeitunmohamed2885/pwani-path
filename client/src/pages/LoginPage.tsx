@@ -1,19 +1,12 @@
+
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { ToastBanner } from '../components/ToastBanner';
 import { useAuth } from '../features/auth/useAuth';
-import { USE_MOCK_API } from '../services/api';
 import { isValidEmail } from '../utils/formatters';
 import { getRoleHomeRoute } from '../utils/navigation';
-
-const DEV_DEMO_ACCOUNTS = [
-  { label: 'Youth (Amina)', email: 'amina.charo@pwanipath.ke' },
-  { label: 'Organization', email: 'hr@kilifiblue.org' },
-  { label: 'Mentor', email: 'dr.mwangi@pwanipath.ke' },
-  { label: 'Admin', email: 'admin@pwanipath.ke' },
-];
 
 type LoginLocationState = {
   from?: string;
@@ -75,7 +68,7 @@ export function LoginPage() {
       setServerError(
         err instanceof Error
           ? err.message
-          : 'Unable to sign in. Please try again.'
+          : 'Unable to sign in. Please try again.',
       );
     }
   };
@@ -150,36 +143,6 @@ export function LoginPage() {
             Sign In
           </Button>
         </form>
-
-        {USE_MOCK_API && (
-          <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Development Mock Mode — Quick Fill
-            </p>
-
-            <p className="mt-1 text-xs text-slate-600">
-              Select a sample account (enter any 6+ character password) to test
-              role views:
-            </p>
-
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
-              {DEV_DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => {
-                    setEmail(acc.email);
-                    setPassword('DemoPass123');
-                    setFieldErrors({});
-                  }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-teal-400 hover:text-teal-800"
-                >
-                  {acc.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Don&apos;t have an account?{' '}
